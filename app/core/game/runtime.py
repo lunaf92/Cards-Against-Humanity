@@ -21,7 +21,7 @@ from __future__ import annotations
 import copy
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -109,6 +109,8 @@ class GameRuntime:
         self.scheduler = scheduler or TimerScheduler()
         self._rng_factory = rng_factory
         self._clock = clock
+        # Called after commit when a game ends: async fn(room_id, result).
+        self.on_game_over: list[Callable[[UUID, dict], Awaitable[None]]] = []
 
     def _session(self) -> AsyncSession:
         # Resolved per call so tests (and the app) can swap the module-level factory.
@@ -392,6 +394,11 @@ class GameRuntime:
             else:
                 await self.sender.broadcast(room_id, message)
         if snapshot["status"] == "over":
+            for hook in self.on_game_over:
+                try:
+                    await hook(room_id, snapshot["result"] or {})
+                except Exception:
+                    logger.exception("game over hook failed for room %s", room_id)
             await self.sender.broadcast(
                 room_id, self._envelope(room_id, "game.over", snapshot["result"] or {}, correlation_id)
             )

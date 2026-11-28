@@ -87,10 +87,43 @@ export interface Submission {
   white_card_texts: string[]
 }
 
-export interface GameSnapshot {
+// Every game sends each player their own game.state: the same envelope for any
+// game, with a game-specific `view` holding only what that player may see.
+export interface GameState<V = unknown> {
+  game_id: string
+  status: 'active' | 'over'
+  version: number
+  players: { id: string; name: string; seat: number }[]
+  // Running timers by name, as ISO deadlines.
+  timers: Record<string, string>
+  result: GameResult | null
+  view: V
+}
+
+export interface GameResult {
+  winners: string[]
+  summary: Record<string, unknown>
+}
+
+// A game.event: something that just happened, for sounds and notices.
+export interface GameEvent {
+  type: string
+  data: Record<string, unknown>
+}
+
+export interface CahRoundResult {
+  round_id: string
+  winner_player_id: string | null
+  winning_submission_id: string | null
+  winning_texts: string[]
+  black_card_text: string | null
+}
+
+// The CAH game's per-player view (app/games/cah/rules.py: CahRules.view).
+export interface CahView {
   round_id: string
   round_number: number
-  status: 'waiting' | 'judging'
+  status: 'waiting' | 'judging' | 'complete'
   czar_id: string
   submitted_count: number
   required_count: number
@@ -101,12 +134,14 @@ export interface GameSnapshot {
   hand_cards: WhiteCard[]
   submissions?: Submission[]
   phase_expires_at: string | null
+  scores: Record<string, number>
+  last_result: CahRoundResult | null
 }
 
 export interface StateSyncPayload {
   room: Room
   players: Player[]
-  game: GameSnapshot | null
+  game: GameState | null
 }
 
 export interface WSEnvelope<P = Record<string, unknown>> {

@@ -1,30 +1,28 @@
 import { create } from 'zustand'
 import type {
-  GameSnapshot,
+  CahView,
+  GameEvent,
+  GameResult,
+  GameState,
   Player,
   Room,
   StateSyncPayload,
-  Submission,
   WSEnvelope,
   WSErrorPayload,
-  WhiteCard,
 } from '../api/types'
 import { RoomSocket, type SocketStatus } from '../ws/roomSocket'
 import { REACTION_COOLDOWN_MS, REACTION_SHOW_MS } from '../reactions'
 import { playSound, vibrate } from '../sound/sfx'
 
-export interface RoundResult {
-  round_id: string
-  winner_player_id: string | null
-  winning_submission_id: string | null
-  winning_texts: string[]
-  black_card_text: string | null
-}
-
+// What a finished CAH game reports in its result summary.
 export interface GameOver {
   winner_player_id: string | null
   reason: string
   scoreboard: { player_id: string; score: number }[]
+}
+
+function gameOverFrom(result: GameResult | null | undefined): GameOver | null {
+  return result ? (result.summary as unknown as GameOver) : null
 }
 
 export interface Notice {
@@ -41,18 +39,19 @@ interface RoomState {
   reactionReadyAt: number
   room: Room | null
   players: Player[]
-  game: GameSnapshot | null
+  // The latest game.state the server sent this player (any game; CAH today).
+  game: GameState | null
   socketStatus: SocketStatus
   fatalError: string | null
   countdownExpiresAt: string | null
   reconnectDeadlines: Record<string, string>
-  lastResult: RoundResult | null
   gameOver: GameOver | null
   notices: Notice[]
   connect: (roomId: string, meId: string) => void
   sendReaction: (reactionId: string) => boolean
   disconnect: () => void
   startGame: () => void
+  sendCommand: (command: string, payload?: Record<string, unknown>) => void
   submitCards: (cardIds: string[]) => void
   pickWinner: (submissionId: string) => void
   requestSync: () => void
@@ -75,7 +74,6 @@ const initial = {
   fatalError: null,
   countdownExpiresAt: null,
   reconnectDeadlines: {},
-  lastResult: null,
   gameOver: null,
   notices: [],
 }
@@ -90,11 +88,41 @@ function patchPlayer(players: Player[], id: string, patch: Partial<Player>): Pla
   return players.map((p) => (p.player_id === id ? { ...p, ...patch } : p))
 }
 
+// Sounds and notices for CAH moments. The screen itself draws from game.state.
+function onCahEvent({ type, data }: GameEvent, meId: string | null, notify: (kind: Notice['kind'], text: string) => void) {
+  switch (type) {
+    case 'round.started':
+      if (data.czar_id === meId) {
+        playSound('judge')
+        vibrate([60, 60, 60])
+      }
+      return
+    case 'round.judging':
+      playSound('all_in')
+      return
+    case 'round.timer_expired':
+      notify('info', "Time's up! Cards were played automatically.")
+      return
+    case 'round.judging_expired':
+      notify('info', 'The judge ran out of time, so a random winner was picked.')
+      return
+    case 'round.result':
+      if (data.winner_player_id && data.winner_player_id === meId) {
+        playSound('round_win')
+        vibrate(200)
+      } else playSound('round')
+      return
+    default:
+      return
+  }
+}
+
 const ERROR_TEXT: Record<string, string> = {
   NOT_HOST: 'Only the host can do that.',
   INVALID_CARD_SELECTION: "Those cards can't be played.",
   DUPLICATE_SUBMISSION: 'You already played this round.',
   NOT_CZAR: 'Only the judge can pick the winner.',
+  GAME_NOT_ACTIVE: 'The game is not running.',
 }
 
 export const useRoomStore = create<RoomState>((set, get) => {
@@ -123,15 +151,17 @@ export const useRoomStore = create<RoomState>((set, get) => {
     },
 
     startGame: () => void socket?.send('lobby.start_game'),
+    // A move in the running game; the game's rules check it on the server.
+    sendCommand: (command, payload = {}) => void socket?.send('game.command', { command, payload }),
     submitCards(cardIds) {
-      const game = get().game
-      if (!game) return
-      socket?.send('game.submit_cards', { round_id: game.round_id, white_card_ids: cardIds })
+      const view = get().game?.view as CahView | undefined
+      if (!view) return
+      get().sendCommand('submit_cards', { round_id: view.round_id, white_card_ids: cardIds })
     },
     pickWinner(submissionId) {
-      const game = get().game
-      if (!game) return
-      socket?.send('game.pick_winner', { round_id: game.round_id, submission_id: submissionId })
+      const view = get().game?.view as CahView | undefined
+      if (!view) return
+      get().sendCommand('pick_winner', { round_id: view.round_id, submission_id: submissionId })
     },
     requestSync: () => void socket?.send('room.state_sync.request'),
     // Client-side cooldown mirrors the server's 2 s limit so the tray can show it.
@@ -154,6 +184,7 @@ export const useRoomStore = create<RoomState>((set, get) => {
             room: sync.room,
             players: sync.players,
             game: sync.game,
+            gameOver: sync.game?.status === 'over' ? gameOverFrom(sync.game.result) : null,
             countdownExpiresAt:
               sync.room.status === 'matchmaking_lobby' ? sync.room.matchmaking_fill_expires_at : null,
           })
@@ -185,103 +216,30 @@ export const useRoomStore = create<RoomState>((set, get) => {
           set({ countdownExpiresAt: null })
           s.requestSync()
           return
-        case 'game.started':
+        case 'game.state': {
+          const next = raw as unknown as GameState
+          // Ignore a late copy of an older state of the same game.
+          if (s.game && s.game.game_id === next.game_id && s.game.status === next.status && next.version < s.game.version) return
           set({
-            room: s.room ? { ...s.room, status: 'in_progress' } : s.room,
-            players: withScores(s.players, p.players as GameOver['scoreboard']),
-            lastResult: null,
-            gameOver: null,
-          })
-          return
-        case 'round.started':
-          set({
-            game: {
-              round_id: p.round_id as string,
-              round_number: p.round_number as number,
-              czar_id: p.czar_id as string,
-              black_card: p.black_card as GameSnapshot['black_card'],
-              status: 'waiting',
-              submitted_count: 0,
-              required_count: s.game?.required_count ?? Math.max(0, s.players.length - 1),
-              submitted_player_ids: [],
-              has_submitted: false,
-              hand: s.game?.hand ?? [],
-              hand_cards: s.game?.hand_cards ?? [],
-              phase_expires_at: (p.round_expires_at as string | null) ?? null,
-            },
-          })
-          // The sync carries the exact required_count and the refilled hand.
-          s.requestSync()
-          if (p.czar_id === s.meId) {
-            playSound('judge')
-            vibrate([60, 60, 60])
-          }
-          return
-        case 'player.hand': {
-          const hand = p.hand as WhiteCard[]
-          if (s.game && s.game.round_id === p.round_id) {
-            set({ game: { ...s.game, hand_cards: hand, hand: hand.map((c) => c.id) } })
-          }
-          return
-        }
-        case 'round.submission_accepted': {
-          if (!s.game || s.game.round_id !== p.round_id) return
-          const playerId = p.player_id as string
-          set({
-            game: {
-              ...s.game,
-              submitted_count: p.submitted_count as number,
-              required_count: p.required_count as number,
-              submitted_player_ids: Array.from(new Set([...s.game.submitted_player_ids, playerId])),
-            },
+            game: next,
+            room: s.room && next.status === 'active' ? { ...s.room, status: 'in_progress' } : s.room,
+            gameOver: next.status === 'active' ? null : s.gameOver,
           })
           return
         }
-        case 'round.judging':
-          if (!s.game || s.game.round_id !== p.round_id) return s.requestSync()
-          set({
-            game: {
-              ...s.game,
-              status: 'judging',
-              submissions: p.submissions as Submission[],
-              phase_expires_at: (p.judging_expires_at as string | null) ?? null,
-            },
-          })
-          playSound('all_in')
+        case 'game.event':
+          onCahEvent(raw as unknown as GameEvent, s.meId, notify)
           return
-        case 'round.timer_expired':
-          notify('info', "Time's up! Cards were played automatically.")
-          return
-        case 'round.judging_expired':
-          notify('info', 'The judge ran out of time, so a random winner was picked.')
-          return
-        case 'round.result': {
-          const winning = s.game?.submissions?.find((x) => x.submission_id === p.winning_submission_id)
-          set({
-            players: withScores(s.players, p.scores as GameOver['scoreboard']),
-            lastResult: {
-              round_id: p.round_id as string,
-              winner_player_id: (p.winner_player_id as string | null) ?? null,
-              winning_submission_id: (p.winning_submission_id as string | null) ?? null,
-              winning_texts: winning?.white_card_texts ?? [],
-              black_card_text: s.game && s.game.round_id === p.round_id ? s.game.black_card.text : null,
-            },
-          })
-          if (p.winner_player_id && p.winner_player_id === s.meId) {
-            playSound('round_win')
-            vibrate(200)
-          } else playSound('round')
-          return
-        }
-        case 'game.over':
+        case 'game.over': {
+          const over = gameOverFrom(raw as unknown as GameResult)
           set({
             room: s.room ? { ...s.room, status: 'finished' } : s.room,
-            players: withScores(s.players, p.scoreboard as GameOver['scoreboard']),
-            gameOver: raw as unknown as GameOver,
-            game: null,
+            players: withScores(s.players, over?.scoreboard),
+            gameOver: over,
           })
           playSound('game_over')
           return
+        }
         case 'room.reaction': {
           const playerId = p.player_id as string
           const key = ++noticeSeq

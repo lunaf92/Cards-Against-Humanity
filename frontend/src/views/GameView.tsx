@@ -4,6 +4,7 @@ import { CardZoom, type ZoomItem } from '../components/CardZoom'
 import { PlayerList } from '../components/PlayerList'
 import { useCountdown } from '../hooks/useCountdown'
 import { useRoomStore } from '../stores/roomStore'
+import type { CahRoundResult, CahView, Player } from '../api/types'
 import { AvatarRow, MuteButton, ReactionButton } from '../components/Reactions'
 import { playSound } from '../sound/sfx'
 
@@ -11,10 +12,12 @@ const RESULT_SHOW_MS = 4500
 const ORDINALS = ['1st', '2nd', '3rd']
 
 export default function GameView({ meId }: { meId: string }) {
-  const game = useRoomStore((s) => s.game)!
+  // This player's own view of the running CAH game (see CahRules.view on the server).
+  const game = useRoomStore((s) => s.game)!.view as CahView
   const room = useRoomStore((s) => s.room)!
-  const players = useRoomStore((s) => s.players)
-  const lastResult = useRoomStore((s) => s.lastResult)
+  const roster = useRoomStore((s) => s.players)
+  const players = useMemo(() => withViewScores(roster, game.scores), [roster, game.scores])
+  const lastResult = game.last_result
   const submitCards = useRoomStore((s) => s.submitCards)
   const pickWinner = useRoomStore((s) => s.pickWinner)
   const secondsLeft = useCountdown(game.phase_expires_at)
@@ -50,12 +53,15 @@ export default function GameView({ meId }: { meId: string }) {
     setZoom((z) => (z?.kind === 'hand' && judging ? null : z))
   }, [judging])
 
+  // Show the result once per judged round, when it first arrives.
+  const [seenResult, setSeenResult] = useState(lastResult?.round_id ?? null)
   useEffect(() => {
-    if (!lastResult) return
+    if (!lastResult || lastResult.round_id === seenResult) return
+    setSeenResult(lastResult.round_id)
     setResultVisible(true)
     const id = window.setTimeout(() => setResultVisible(false), RESULT_SHOW_MS)
     return () => window.clearTimeout(id)
-  }, [lastResult])
+  }, [lastResult, seenResult])
 
   function play(ids: string[]) {
     playSound('play')
@@ -262,7 +268,9 @@ export default function GameView({ meId }: { meId: string }) {
         </div>
       )}
 
-      {resultVisible && lastResult && <RoundResultOverlay meId={meId} onClose={() => setResultVisible(false)} />}
+      {resultVisible && lastResult && (
+        <RoundResultOverlay result={lastResult} players={players} meId={meId} onClose={() => setResultVisible(false)} />
+      )}
     </main>
   )
 }
@@ -277,9 +285,21 @@ export function SubmissionStack({ texts, size }: { texts: string[]; size: 'mini'
   )
 }
 
-export function RoundResultOverlay({ meId, onClose }: { meId: string; onClose: () => void }) {
-  const lastResult = useRoomStore((s) => s.lastResult)!
-  const players = useRoomStore((s) => s.players)
+function withViewScores(players: Player[], scores: Record<string, number>): Player[] {
+  return players.map((p) => (p.player_id in scores ? { ...p, score: scores[p.player_id] } : p))
+}
+
+export function RoundResultOverlay({
+  result: lastResult,
+  players,
+  meId,
+  onClose,
+}: {
+  result: CahRoundResult
+  players: Player[]
+  meId: string
+  onClose: () => void
+}) {
   const winner = players.find((p) => p.player_id === lastResult.winner_player_id)
   const name = lastResult.winner_player_id === meId ? 'You' : (winner?.username ?? 'Someone who left')
   return (

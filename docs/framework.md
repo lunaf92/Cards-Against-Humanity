@@ -4,10 +4,12 @@
 A game supplies only its rules; the framework handles storage, locking, timers,
 delivery to players and reconnects.
 
-Status: **step 1 of 4**. The core exists and is tested with a toy game
-(`tests/core/toy_game.py`). CAH still runs on its own code and tables; moving
-it onto the core is step 2, and wiring the websocket and the frontend shell
-comes with steps 2 and 3.
+Status: **step 2 of 4**. CAH runs on the core (`app/games/cah/rules.py`), the
+room socket talks to the runtime, and the CAH screen draws from `game.state`.
+Step 3 splits the frontend into a shared shell plus one screen per game.
+
+The old CAH tables (`game_rounds`, `submissions`) and Redis hand/deck keys are
+no longer written. The tables stay until a later migration drops them.
 
 ## Pieces
 
@@ -18,6 +20,8 @@ comes with steps 2 and 3.
 | `runtime.py` | `GameRuntime`: runs a game in a room and sends messages |
 | `timers.py` | Named per-room timers that survive restarts |
 | `app/models/game_state.py` | One `game_states` row per room (migration 008) |
+| `app/games/` | The games; importing it registers them (`cah/rules.py`) |
+| `app/services/room_games.py` | Rooms ↔ runtime: start a room's game, finish the room on game over, pass on departures |
 
 ## Writing a game
 
@@ -67,6 +71,20 @@ Randomness comes from `ctx.rng`, so tests can fix the seed.
 - If a player leaves and fewer than `min_players` remain, the game ends with
   `{"reason": "not_enough_players"}` unless the rules ended it themselves.
 - A finished game can be replaced by calling `start` again (rematch).
+
+## How a room plays a game
+
+- The host sends `lobby.start_game`. `start_room_game` checks the room, loads the
+  chosen decks' cards as `CardInfo`, seats players in join order and calls
+  `GameRuntime.start`. Rooms don't choose a game yet; all play `ROOM_GAME_ID`.
+- Players send `game.command` `{command, payload}`; the runtime hands it to the
+  rules' `apply`.
+- When a player's reconnect window runs out they leave the room, and the rules'
+  `on_player_left` decides what happens to the game.
+- On game over the room becomes `finished` and the summary's `scoreboard` (if
+  the game provides one) is saved on the roster.
+
+See docs/websocket-protocol.md for the message shapes.
 
 ## Testing a game
 

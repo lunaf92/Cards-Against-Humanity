@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.routers import auth, cards, decks, health, rooms, users, ws_rooms
+from app.core.game import game_runtime
 from app.services.ws_connection_manager import connection_manager
 
 logger = logging.getLogger(__name__)
@@ -15,10 +16,11 @@ logger = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI):
     """Start and stop shared websocket pub/sub bridge with app lifecycle."""
     await connection_manager.start_pubsub_bridge(settings.REDIS_URL)
-    # Round/judging timers are in-process tasks; re-arm them for games that were
-    # mid-round when the previous process stopped. Never block startup on this.
+    # Game timers are in-process tasks; re-arm them, with the time they had left,
+    # for games that were running when the previous process stopped. Never block
+    # startup on this.
     try:
-        restored = await ws_rooms.restore_game_timers()
+        restored = await game_runtime.restore_timers()
         if restored:
             logger.info("re-armed %s game timer(s) after restart", restored)
     except Exception:

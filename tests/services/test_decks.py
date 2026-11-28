@@ -1,14 +1,12 @@
-"""Rooms deal only from their chosen decks."""
+"""Which decks a room may use. Dealing from them: tests/services/test_room_games.py."""
 import asyncio
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
 
 from app.models import Card, Deck, DeckMember
 from app.services.decks import DeckService
-from app.services.rooms import RoomGameError, RoomService
-from tests.services.test_rooms_gameplay import _FakeRedisClient, _create_room_with_players, _create_users
+from tests.services.test_rooms_gameplay import _create_room_with_players, _create_users
 
 
 async def _deck(session, name, *, black=1, white=30, owner=None, slug=None, public=False) -> Deck:
@@ -21,26 +19,6 @@ async def _deck(session, name, *, black=1, white=30, owner=None, slug=None, publ
     return deck
 
 
-def test_room_deals_only_from_chosen_decks(test_db):
-    async def _run():
-        async with test_db() as session:
-            redis = _FakeRedisClient()
-            users = await _create_users(session, 3, "pick")
-            room = await _create_room_with_players(session, users)
-            await _deck(session, "Base", slug="base-game")
-            mine = await _deck(session, "Mine", owner=users[0].id)
-
-            await DeckService.set_room_decks(session, room, [mine.id], users[0].id)
-            outcome = await RoomService.start_game(session, room, users[0].id, redis)
-
-            mine_ids = set((await session.execute(select(Card.id).where(Card.deck_id == mine.id))).scalars())
-            assert outcome["black_card"].deck_id == mine.id
-            for user in users:
-                assert set(await RoomService.get_player_hand(redis, room.id, user.id)) <= mine_ids
-
-    asyncio.run(_run())
-
-
 def test_default_selection_is_builtin_without_family_edition(test_db):
     async def _run():
         async with test_db() as session:
@@ -50,22 +28,6 @@ def test_default_selection_is_builtin_without_family_edition(test_db):
             await _deck(session, "Family", slug="family-edition")
             await _deck(session, "Mine", owner=users[0].id)
             assert await DeckService.room_deck_ids(session, room.id) == [base.id]
-
-    asyncio.run(_run())
-
-
-def test_start_refuses_when_decks_are_too_small(test_db):
-    async def _run():
-        async with test_db() as session:
-            users = await _create_users(session, 3, "tiny")
-            room = await _create_room_with_players(session, users)
-            await _deck(session, "Base", slug="base-game")
-            tiny = await _deck(session, "Tiny", owner=users[0].id, white=12)
-            await DeckService.set_room_decks(session, room, [tiny.id], users[0].id)
-            with pytest.raises(RoomGameError) as err:
-                await RoomService.start_game(session, room, users[0].id, _FakeRedisClient())
-            assert err.value.details["white_required"] == 30
-            assert room.status == "lobby"
 
     asyncio.run(_run())
 

@@ -21,35 +21,34 @@ describe('roomStore.applyEvent', () => {
     useRoomStore.getState().applyEvent(ev('room.state_sync', { room: ROOM, players, game: null }))
   })
 
-  it('plays a round from start to result', () => {
+  it('keeps the latest game.state and ignores older copies', () => {
     const apply = useRoomStore.getState().applyEvent
-    apply(ev('game.started', { players: players.map((p) => ({ player_id: p.player_id, score: 0 })) }))
-    apply(ev('round.started', {
-      round_id: 'rd1', round_number: 1, czar_id: 'u1',
-      black_card: { id: 'b', text: 'Why ___?', pick: 1 }, round_expires_at: '2030-01-01T00:00:00Z',
-    }))
-    apply(ev('player.hand', { round_id: 'rd1', hand: [{ id: 'w1', text: 'Cats' }] }))
+    const view = {
+      round_id: 'rd1', round_number: 1, czar_id: 'u1', status: 'waiting', submitted_count: 0,
+      required_count: 2, submitted_player_ids: [], has_submitted: false,
+      black_card: { id: 'b', text: 'Why ___?', pick: 1 }, hand: ['w1'],
+      hand_cards: [{ id: 'w1', text: 'Cats' }], phase_expires_at: null, scores: {}, last_result: null,
+    }
+    const state = (version: number, v: object) => ({
+      game_id: 'cah', status: 'active', version, players: [], timers: {}, result: null, view: v,
+    })
+    apply(ev('game.state', state(2, view)))
     let s = useRoomStore.getState()
     expect(s.room?.status).toBe('in_progress')
-    expect(s.game?.hand_cards).toEqual([{ id: 'w1', text: 'Cats' }])
-    expect(s.game?.required_count).toBe(2)
+    expect((s.game?.view as { hand_cards: unknown }).hand_cards).toEqual([{ id: 'w1', text: 'Cats' }])
 
-    apply(ev('round.submission_accepted', { round_id: 'rd1', player_id: 'u2', submitted_count: 1, required_count: 2 }))
-    expect(useRoomStore.getState().game?.submitted_player_ids).toEqual(['u2'])
-
-    apply(ev('round.judging', {
-      round_id: 'rd1', judging_expires_at: null,
-      submissions: [{ submission_id: 's1', white_card_texts: ['Cats'] }],
-    }))
-    expect(useRoomStore.getState().game?.status).toBe('judging')
-
-    apply(ev('round.result', {
-      round_id: 'rd1', winner_player_id: 'u2', winning_submission_id: 's1',
-      scores: [{ player_id: 'u2', score: 1 }],
-    }))
+    apply(ev('game.state', state(1, { ...view, round_number: 99 })))
     s = useRoomStore.getState()
-    expect(s.lastResult?.winning_texts).toEqual(['Cats'])
-    expect(s.players.find((p) => p.player_id === 'u2')?.score).toBe(1)
+    expect(s.game?.version).toBe(2)
+
+    apply(ev('game.state', state(3, { ...view, status: 'judging' })))
+    expect((useRoomStore.getState().game?.view as { status: string }).status).toBe('judging')
+  })
+
+  it('turns game events into notices', () => {
+    const apply = useRoomStore.getState().applyEvent
+    apply(ev('game.event', { type: 'round.timer_expired', data: { round_id: 'rd1' } }))
+    expect(useRoomStore.getState().notices.at(-1)?.text).toContain("Time's up")
   })
 
   it('tracks host changes, config updates and removals', () => {
@@ -66,12 +65,13 @@ describe('roomStore.applyEvent', () => {
 
   it('ends the game on game.over', () => {
     useRoomStore.getState().applyEvent(ev('game.over', {
-      winner_player_id: null, reason: 'not_enough_players', scoreboard: [{ player_id: 'u1', score: 2 }],
+      winners: [],
+      summary: { winner_player_id: null, reason: 'not_enough_players', scoreboard: [{ player_id: 'u1', score: 2 }] },
     }))
     const s = useRoomStore.getState()
     expect(s.room?.status).toBe('finished')
     expect(s.gameOver?.reason).toBe('not_enough_players')
-    expect(s.game).toBeNull()
+    expect(s.players.find((p) => p.player_id === 'u1')?.score).toBe(2)
   })
 
   it('shows a reaction bubble per player and hides it after a while', () => {

@@ -49,7 +49,7 @@ export default function RoomPage() {
 
   let body
   if (gameOver || room.status === 'finished') body = <GameOverView meId={me.id} />
-  else if (game) body = <GameView meId={me.id} />
+  else if (game?.status === 'active') body = <GameView meId={me.id} />
   else body = <LobbyView meId={me.id} />
 
   return (
