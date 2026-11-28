@@ -8,6 +8,7 @@ from app.models.room_player import RoomPlayer  # noqa: F401
 from app.models.game_round import GameRound  # noqa: F401
 from app.models.submission import Submission  # noqa: F401
 from app.models.token_revocation import TokenRevocation  # noqa: F401
+from app.models.game_state import GameState  # noqa: F401
 
 __all__ = [
     "Base",
@@ -21,4 +22,5 @@ __all__ = [
     "GameRound",
     "Submission",
     "TokenRevocation",
+    "GameState",
 ]
