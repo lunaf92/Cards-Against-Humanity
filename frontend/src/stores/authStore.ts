@@ -10,6 +10,7 @@ interface AuthState {
   login: (usernameOrEmail: string, password: string) => Promise<void>
   register: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  updateProfile: (patch: { username?: string; password?: string; current_password?: string }) => Promise<void>
 }
 
 export const useAuthStore = create<AuthState>((set) => {
@@ -44,6 +45,9 @@ export const useAuthStore = create<AuthState>((set) => {
     async register(username, password) {
       tokenStorage.set(await authApi.register(username, password))
       await loadMe()
+    },
+    async updateProfile(patch) {
+      set({ user: await authApi.updateMe(patch) })
     },
     async logout() {
       try {

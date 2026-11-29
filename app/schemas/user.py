@@ -37,6 +37,8 @@ class UserUpdate(BaseModel):
     password: Optional[str] = Field(
         default=None, min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH
     )
+    # Required with a new password, so a stolen access token can't lock the owner out.
+    current_password: Optional[str] = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
 
     class Config:
         json_schema_extra = {

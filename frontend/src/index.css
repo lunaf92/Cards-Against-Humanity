@@ -92,6 +92,14 @@ h2 {
   color: var(--danger);
   margin: 0;
 }
+.success {
+  color: var(--ok);
+  margin: 0;
+}
+.hint {
+  margin: 0;
+  font-size: 0.9em;
+}
 
 .panel {
   background: var(--panel);

@@ -8,6 +8,8 @@ export const authApi = {
     api<TokenPair>('/auth/login', { method: 'POST', body: { username_or_email, password }, auth: false }),
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
   me: () => api<User>('/users/me'),
+  updateMe: (patch: { username?: string; password?: string; current_password?: string }) =>
+    api<User>('/users/me', { method: 'PATCH', body: patch }),
 }
 
 export const roomsApi = {
