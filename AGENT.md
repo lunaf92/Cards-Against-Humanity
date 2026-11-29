@@ -23,7 +23,7 @@ This is Federico's own project and he wants to shape it. Agents must:
 - **Phase 5** (Frontend Lobby & Matchmaking) — ✅ Complete
 - **Phase 6** (Frontend Gameplay) — ✅ Complete
 - **Phase 7** (Polish & NFRs) — Not started
-- **Game framework** — in progress. Step 1 (core) ✅, step 2 (CAH on the core) ✅, step 3 (frontend shell with one screen per game) next, step 4 (optional toy second game). See `docs/framework.md`.
+- **Game framework** — Step 1 (core) ✅, step 2 (CAH on the core) ✅, step 3 (frontend shell with one screen per game) ✅, step 4 (optional toy second game) not started. Rooms can't choose a game yet; all play CAH. See `docs/framework.md`.
 
 Backend services (FastAPI, PostgreSQL, Redis) are fully operational and tested. The web frontend lives in `frontend/`.
 
@@ -39,7 +39,7 @@ Backend services (FastAPI, PostgreSQL, Redis) are fully operational and tested. 
 ├── scripts/             # Seed and utility scripts
 ├── docs/                # Developer guide, protocol reference, roadmap, known risks
 ├── .envs/               # Environment files for compose services
-├── frontend/            # React + Vite web app
+├── frontend/            # React + Vite web app (games in frontend/src/games/<game_id>/)
 └── docker-compose.yml
 ```
 
@@ -95,7 +95,8 @@ If a needed Docker command is missing, add it to project docs/scripts before con
 **Decided**: use **Zustand** for all shared client state. Do not introduce Redux.
 
 - Stores: `authStore` (session) and `roomStore` (room, players, game, socket). Server events are folded into state in `roomStore.applyEvent`; add new events there.
-- `roomStore.game` holds the latest `game.state` for this player (any game). Game screens draw from `game.view` and send moves with `roomStore.sendCommand(command, payload)`. `game.event`s are for sounds and notices only.
+- `roomStore.game` holds the latest `game.state` for this player (any game). Game screens draw from `game.view` and send moves with `roomStore.sendCommand(command, payload)`. `game.event`s are for sounds and notices only and go to the game module's `onEvent`.
+- Each game's frontend lives in `src/games/<game_id>/` as a `GameModule` (screen, events, error texts, game-over heading), registered in `src/games/index.ts`. Keep game-specific code out of `roomStore`, `RoomPage` and `views/`.
 - Tokens live in `src/api/tokenStorage.ts` (localStorage, guarded). Never touch storage directly.
 - `src/ws/roomSocket.ts` owns the socket: pings every 25 s, reconnects with backoff, refreshes the access token on close code 4401, and stops on 4403/4404. The server re-sends `room.state_sync` on every connect.
 

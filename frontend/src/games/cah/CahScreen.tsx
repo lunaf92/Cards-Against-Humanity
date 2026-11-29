@@ -1,25 +1,30 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Card } from '../components/Card'
-import { CardZoom, type ZoomItem } from '../components/CardZoom'
-import { PlayerList } from '../components/PlayerList'
-import { useCountdown } from '../hooks/useCountdown'
-import { useRoomStore } from '../stores/roomStore'
-import type { CahRoundResult, CahView, Player } from '../api/types'
-import { AvatarRow, MuteButton, ReactionButton } from '../components/Reactions'
-import { playSound } from '../sound/sfx'
+import { Card } from '../../components/Card'
+import { CardZoom, type ZoomItem } from '../../components/CardZoom'
+import { PlayerList } from '../../components/PlayerList'
+import { useCountdown } from '../../hooks/useCountdown'
+import { useRoomStore } from '../../stores/roomStore'
+import type { Player } from '../../api/types'
+import { AvatarRow, MuteButton, ReactionButton } from '../../components/Reactions'
+import { playSound } from '../../sound/sfx'
+import type { CahRoundResult, CahView } from './types'
 
 const RESULT_SHOW_MS = 4500
 const ORDINALS = ['1st', '2nd', '3rd']
 
-export default function GameView({ meId }: { meId: string }) {
+// The CAH table: prompt, hand, judging and round results, drawn from this player's view.
+export default function CahScreen({ meId }: { meId: string }) {
   // This player's own view of the running CAH game (see CahRules.view on the server).
   const game = useRoomStore((s) => s.game)!.view as CahView
   const room = useRoomStore((s) => s.room)!
   const roster = useRoomStore((s) => s.players)
   const players = useMemo(() => withViewScores(roster, game.scores), [roster, game.scores])
   const lastResult = game.last_result
-  const submitCards = useRoomStore((s) => s.submitCards)
-  const pickWinner = useRoomStore((s) => s.pickWinner)
+  const sendCommand = useRoomStore((s) => s.sendCommand)
+  const submitCards = (ids: string[]) =>
+    sendCommand('submit_cards', { round_id: game.round_id, white_card_ids: ids })
+  const pickWinner = (submissionId: string) =>
+    sendCommand('pick_winner', { round_id: game.round_id, submission_id: submissionId })
   const secondsLeft = useCountdown(game.phase_expires_at)
 
   // Tick through the last 5 seconds of any timed phase.

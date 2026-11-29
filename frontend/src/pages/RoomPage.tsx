@@ -1,11 +1,11 @@
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuthStore } from '../stores/authStore'
 import { useRoomStore } from '../stores/roomStore'
 import { Notices } from '../components/Notices'
 import { ConnectionBanner } from '../components/ConnectionBanner'
 import LobbyView from '../views/LobbyView'
-import GameView from '../views/GameView'
+import { gameModule } from '../games'
 import GameOverView from '../views/GameOverView'
 
 export default function RoomPage() {
@@ -47,9 +47,18 @@ export default function RoomPage() {
     )
   }
 
+  // The running game's own screen, chosen by the game_id in game.state.
+  const Screen = game?.status === 'active' ? gameModule(game.game_id)?.Screen : undefined
+
   let body
   if (gameOver || room.status === 'finished') body = <GameOverView meId={me.id} />
-  else if (game?.status === 'active') body = <GameView meId={me.id} />
+  else if (game?.status === 'active' && !Screen) body = <UnknownGame gameId={game.game_id} />
+  else if (Screen)
+    body = (
+      <Suspense fallback={<div className="screen center"><div className="spinner" aria-label="Loading game" /></div>}>
+        <Screen meId={me.id} />
+      </Suspense>
+    )
   else body = <LobbyView meId={me.id} />
 
   return (
@@ -58,5 +67,14 @@ export default function RoomPage() {
       {body}
       <Notices />
     </>
+  )
+}
+
+// The server runs a game this build of the app doesn't know (an older frontend).
+function UnknownGame({ gameId }: { gameId: string }) {
+  return (
+    <main className="screen center stack">
+      <p className="error">This room is playing a game this app can't show yet ({gameId}). Try reloading.</p>
+    </main>
   )
 }

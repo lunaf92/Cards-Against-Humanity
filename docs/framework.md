@@ -4,9 +4,10 @@
 A game supplies only its rules; the framework handles storage, locking, timers,
 delivery to players and reconnects.
 
-Status: **step 2 of 4**. CAH runs on the core (`app/games/cah/rules.py`), the
-room socket talks to the runtime, and the CAH screen draws from `game.state`.
-Step 3 splits the frontend into a shared shell plus one screen per game.
+Status: **step 3 of 4 done**. CAH runs on the core (`app/games/cah/rules.py`),
+the room socket talks to the runtime, and the frontend is a shared room shell
+with one plug-in screen per game (`frontend/src/games/`). Step 4, a throwaway
+second game to prove the plug-in, is optional.
 
 The old CAH tables (`game_rounds`, `submissions`) and Redis hand/deck keys are
 no longer written. The tables stay until a later migration drops them.
@@ -85,6 +86,33 @@ Randomness comes from `ctx.rng`, so tests can fix the seed.
   the game provides one) is saved on the roster.
 
 See docs/websocket-protocol.md for the message shapes.
+
+## The frontend side of a game
+
+The room page is a shared shell: lobby, socket, notices, reactions and a plain
+game-over screen. Each game plugs in a `GameModule` from
+`frontend/src/games/<game_id>/index.ts`, registered in `frontend/src/games/index.ts`:
+
+```ts
+export const myGame: GameModule = {
+  id: 'my_game',               // same as GameRules.game_id
+  name: 'My game',
+  minPlayers: 3,
+  Screen: lazy(() => import('./MyGameScreen')),   // loaded only when played
+  onEvent({ type, data }, { meId, notify }) { ... },  // sounds and notices
+  errorText: { NOT_YOUR_TURN: "It's not your turn." },
+  resultTitle(result, { meId, players }) { ... },      // optional game-over heading
+}
+```
+
+- The room page shows the `Screen` of the `game_id` in the latest `game.state`.
+- A screen reads `useRoomStore((s) => s.game)!.view` (type it with the game's
+  own view interface, as `games/cah/types.ts` does) and sends moves with
+  `useRoomStore((s) => s.sendCommand)(command, payload)`.
+- Shared building blocks: `Card`, `CardZoom`, `PlayerList`, `Reactions`
+  (`AvatarRow`, `MuteButton`, `ReactionButton`), `useCountdown`, `playSound`.
+- The game-over screen names the winners (or a team), shows the room's scores,
+  and uses the module's `resultTitle` if it has one.
 
 ## Testing a game
 

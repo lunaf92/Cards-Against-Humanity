@@ -102,6 +102,9 @@ export interface GameState<V = unknown> {
 
 export interface GameResult {
   winners: string[]
+  // Game-specific. By convention `reason`, and `scoreboard: {player_id, score}[]`
+  // when the game keeps scores. The framework itself ends games with
+  // reason "not_enough_players".
   summary: Record<string, unknown>
 }
 
@@ -109,33 +112,6 @@ export interface GameResult {
 export interface GameEvent {
   type: string
   data: Record<string, unknown>
-}
-
-export interface CahRoundResult {
-  round_id: string
-  winner_player_id: string | null
-  winning_submission_id: string | null
-  winning_texts: string[]
-  black_card_text: string | null
-}
-
-// The CAH game's per-player view (app/games/cah/rules.py: CahRules.view).
-export interface CahView {
-  round_id: string
-  round_number: number
-  status: 'waiting' | 'judging' | 'complete'
-  czar_id: string
-  submitted_count: number
-  required_count: number
-  submitted_player_ids: string[]
-  has_submitted: boolean
-  black_card: BlackCard
-  hand: string[]
-  hand_cards: WhiteCard[]
-  submissions?: Submission[]
-  phase_expires_at: string | null
-  scores: Record<string, number>
-  last_result: CahRoundResult | null
 }
 
 export interface StateSyncPayload {

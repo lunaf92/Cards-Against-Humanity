@@ -55,10 +55,16 @@ game's name, cards or look is not.
    Federico before doing it.
 5. **Cards**: today cards come from decks as `Card(type, text, pick)`. A game
    needing other card fields needs a deck/card model change; propose it first.
-6. **Screen** in the frontend: draw from `useRoomStore((s) => s.game).view`,
-   send moves with `sendCommand(command, payload)`, and react to `game.event`
-   types for sounds and notices. Reuse `Card`, `CardZoom`, `PlayerList`,
-   `Reactions` and `useCountdown`. Mobile-first: check at phone width.
+6. **Frontend module** in `frontend/src/games/<game_id>/`, following
+   `games/cah/`:
+   - `types.ts`: the view and summary shapes, matching `view` and `EndGame`.
+   - `<Game>Screen.tsx` (default export): draws from
+     `useRoomStore((s) => s.game)!.view` and sends moves with
+     `useRoomStore((s) => s.sendCommand)(command, payload)`. Reuse `Card`,
+     `CardZoom`, `PlayerList`, `Reactions` and `useCountdown`.
+   - `index.ts`: the `GameModule` (id, name, minPlayers, lazy `Screen`,
+     `onEvent` for sounds and notices, `errorText`, optional `resultTitle`).
+   - Register it in `games/index.ts`. Mobile-first: check at phone width.
 7. **Docs**: add the game's commands, view and event types to
    `docs/websocket-protocol.md`, and anything new about the framework to
    `docs/framework.md`.
@@ -67,5 +73,6 @@ game's name, cards or look is not.
 
 - `poetry run pytest tests/games tests/core` (rules and runtime), then the full
   suite (see AGENT.md for running it without Docker).
+- In `frontend/`: `npx tsc -b`, `npm run lint`, `npm test`, `npm run build`.
 - Play a full game in a browser with three contexts at phone width (Playwright
   works well), including a page reload mid-game and a player leaving.

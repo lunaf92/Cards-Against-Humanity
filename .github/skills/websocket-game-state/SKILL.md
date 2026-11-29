@@ -41,9 +41,12 @@ The message contract is `docs/websocket-protocol.md`; keep it in sync.
   - `room.state_sync` replaces room, players and `game`.
   - `game.state` replaces `game`, ignoring a copy older than the current
     `version`.
-  - `game.event` drives sounds and notices only (`onCahEvent` today). The
-    screen never depends on an event arriving; it draws from `game.view`.
+  - `game.event` goes to the running game's module (`onEvent` in
+    `src/games/<game_id>/index.ts`) for sounds and notices only. The screen
+    never depends on an event arriving; it draws from `game.view`.
   - `game.over` sets `gameOver` from the result summary and finishes the room.
+- `RoomPage` shows the lobby, the running game's `Screen` (picked by
+  `game.game_id`, lazy-loaded) or the shared game-over screen.
 - Screens read the store and call actions (`sendCommand`, `startGame`,
   `sendReaction`); they never touch the socket.
 - Unknown events are ignored, so the server can add new ones.

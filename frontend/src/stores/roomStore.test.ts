@@ -45,10 +45,19 @@ describe('roomStore.applyEvent', () => {
     expect((useRoomStore.getState().game?.view as { status: string }).status).toBe('judging')
   })
 
-  it('turns game events into notices', () => {
+  it("hands game events and error codes to the running game's module", () => {
     const apply = useRoomStore.getState().applyEvent
+    // No game yet: nothing knows what this event means.
+    apply(ev('game.event', { type: 'round.timer_expired', data: { round_id: 'rd1' } }))
+    expect(useRoomStore.getState().notices).toHaveLength(0)
+
+    apply(ev('game.state', {
+      game_id: 'cah', status: 'active', version: 1, players: [], timers: {}, result: null, view: {},
+    }))
     apply(ev('game.event', { type: 'round.timer_expired', data: { round_id: 'rd1' } }))
     expect(useRoomStore.getState().notices.at(-1)?.text).toContain("Time's up")
+    apply(ev('error', { code: 'NOT_CZAR', message: 'raw' }))
+    expect(useRoomStore.getState().notices.at(-1)?.text).toBe('Only the judge can pick the winner.')
   })
 
   it('tracks host changes, config updates and removals', () => {
@@ -70,7 +79,7 @@ describe('roomStore.applyEvent', () => {
     }))
     const s = useRoomStore.getState()
     expect(s.room?.status).toBe('finished')
-    expect(s.gameOver?.reason).toBe('not_enough_players')
+    expect(s.gameOver?.summary.reason).toBe('not_enough_players')
     expect(s.players.find((p) => p.player_id === 'u1')?.score).toBe(2)
   })
 

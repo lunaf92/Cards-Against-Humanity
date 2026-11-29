@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import type {
-  CahView,
   GameEvent,
   GameResult,
   GameState,
@@ -12,17 +11,15 @@ import type {
 } from '../api/types'
 import { RoomSocket, type SocketStatus } from '../ws/roomSocket'
 import { REACTION_COOLDOWN_MS, REACTION_SHOW_MS } from '../reactions'
-import { playSound, vibrate } from '../sound/sfx'
+import { playSound } from '../sound/sfx'
+import { gameModule } from '../games'
 
-// What a finished CAH game reports in its result summary.
-export interface GameOver {
-  winner_player_id: string | null
-  reason: string
-  scoreboard: { player_id: string; score: number }[]
-}
+type Scoreboard = { player_id: string; score: number }[]
 
-function gameOverFrom(result: GameResult | null | undefined): GameOver | null {
-  return result ? (result.summary as unknown as GameOver) : null
+// The scoreboard a game's result carries, if it keeps scores.
+function scoreboardOf(result: GameResult | null): Scoreboard | undefined {
+  const board = result?.summary.scoreboard
+  return Array.isArray(board) ? (board as Scoreboard) : undefined
 }
 
 export interface Notice {
@@ -45,15 +42,14 @@ interface RoomState {
   fatalError: string | null
   countdownExpiresAt: string | null
   reconnectDeadlines: Record<string, string>
-  gameOver: GameOver | null
+  // The result of the room's finished game.
+  gameOver: GameResult | null
   notices: Notice[]
   connect: (roomId: string, meId: string) => void
   sendReaction: (reactionId: string) => boolean
   disconnect: () => void
   startGame: () => void
   sendCommand: (command: string, payload?: Record<string, unknown>) => void
-  submitCards: (cardIds: string[]) => void
-  pickWinner: (submissionId: string) => void
   requestSync: () => void
   dismissNotice: (id: number) => void
   applyEvent: (event: WSEnvelope) => void
@@ -78,7 +74,7 @@ const initial = {
   notices: [],
 }
 
-function withScores(players: Player[], scores: { player_id: string; score: number }[] | undefined): Player[] {
+function withScores(players: Player[], scores: Scoreboard | undefined): Player[] {
   if (!scores) return players
   const byId = new Map(scores.map((s) => [s.player_id, s.score]))
   return players.map((p) => (byId.has(p.player_id) ? { ...p, score: byId.get(p.player_id)! } : p))
@@ -88,40 +84,8 @@ function patchPlayer(players: Player[], id: string, patch: Partial<Player>): Pla
   return players.map((p) => (p.player_id === id ? { ...p, ...patch } : p))
 }
 
-// Sounds and notices for CAH moments. The screen itself draws from game.state.
-function onCahEvent({ type, data }: GameEvent, meId: string | null, notify: (kind: Notice['kind'], text: string) => void) {
-  switch (type) {
-    case 'round.started':
-      if (data.czar_id === meId) {
-        playSound('judge')
-        vibrate([60, 60, 60])
-      }
-      return
-    case 'round.judging':
-      playSound('all_in')
-      return
-    case 'round.timer_expired':
-      notify('info', "Time's up! Cards were played automatically.")
-      return
-    case 'round.judging_expired':
-      notify('info', 'The judge ran out of time, so a random winner was picked.')
-      return
-    case 'round.result':
-      if (data.winner_player_id && data.winner_player_id === meId) {
-        playSound('round_win')
-        vibrate(200)
-      } else playSound('round')
-      return
-    default:
-      return
-  }
-}
-
 const ERROR_TEXT: Record<string, string> = {
   NOT_HOST: 'Only the host can do that.',
-  INVALID_CARD_SELECTION: "Those cards can't be played.",
-  DUPLICATE_SUBMISSION: 'You already played this round.',
-  NOT_CZAR: 'Only the judge can pick the winner.',
   GAME_NOT_ACTIVE: 'The game is not running.',
 }
 
@@ -153,16 +117,6 @@ export const useRoomStore = create<RoomState>((set, get) => {
     startGame: () => void socket?.send('lobby.start_game'),
     // A move in the running game; the game's rules check it on the server.
     sendCommand: (command, payload = {}) => void socket?.send('game.command', { command, payload }),
-    submitCards(cardIds) {
-      const view = get().game?.view as CahView | undefined
-      if (!view) return
-      get().sendCommand('submit_cards', { round_id: view.round_id, white_card_ids: cardIds })
-    },
-    pickWinner(submissionId) {
-      const view = get().game?.view as CahView | undefined
-      if (!view) return
-      get().sendCommand('pick_winner', { round_id: view.round_id, submission_id: submissionId })
-    },
     requestSync: () => void socket?.send('room.state_sync.request'),
     // Client-side cooldown mirrors the server's 2 s limit so the tray can show it.
     sendReaction(reactionId) {
@@ -184,7 +138,7 @@ export const useRoomStore = create<RoomState>((set, get) => {
             room: sync.room,
             players: sync.players,
             game: sync.game,
-            gameOver: sync.game?.status === 'over' ? gameOverFrom(sync.game.result) : null,
+            gameOver: sync.game?.status === 'over' ? sync.game.result : null,
             countdownExpiresAt:
               sync.room.status === 'matchmaking_lobby' ? sync.room.matchmaking_fill_expires_at : null,
           })
@@ -228,13 +182,14 @@ export const useRoomStore = create<RoomState>((set, get) => {
           return
         }
         case 'game.event':
-          onCahEvent(raw as unknown as GameEvent, s.meId, notify)
+          // Each game turns its own events into sounds and notices.
+          gameModule(s.game?.game_id)?.onEvent?.(raw as unknown as GameEvent, { meId: s.meId, notify })
           return
         case 'game.over': {
-          const over = gameOverFrom(raw as unknown as GameResult)
+          const over = raw as unknown as GameResult
           set({
             room: s.room ? { ...s.room, status: 'finished' } : s.room,
-            players: withScores(s.players, over?.scoreboard),
+            players: withScores(s.players, scoreboardOf(over)),
             gameOver: over,
           })
           playSound('game_over')
@@ -281,7 +236,7 @@ export const useRoomStore = create<RoomState>((set, get) => {
           if (err.code === 'INTERNAL_ERROR') s.requestSync()
           // The tray already enforces the cooldown; a server refusal needs no toast.
           if (err.code === 'RATE_LIMITED') return
-          notify('error', ERROR_TEXT[err.code] ?? err.message)
+          notify('error', ERROR_TEXT[err.code] ?? gameModule(s.game?.game_id)?.errorText?.[err.code] ?? err.message)
           return
         }
         default:
