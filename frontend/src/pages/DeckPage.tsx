@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { deckShareUrl, decksApi } from '../api/endpoints'
 import type { DeckCard, DeckDetail } from '../api/types'
 import { Card } from '../components/Card'
+import { CardZoom } from '../components/CardZoom'
 import { useAuthStore } from '../stores/authStore'
 
 type Tab = 'black' | 'white'
@@ -18,6 +19,11 @@ export default function DeckPage() {
   const [editing, setEditing] = useState<DeckCard | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [query, setQuery] = useState('')
+  const [zoomIndex, setZoomIndex] = useState<number | null>(null)
+  const location = useLocation()
+  // Back to wherever the player came from (card packs or my decks); a direct link goes to the right list.
+  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate(deck?.is_builtin ? '/packs' : '/decks'))
 
   const load = useCallback(() => {
     decksApi
@@ -48,7 +54,8 @@ export default function DeckPage() {
     )
   }
 
-  const cards = deck.cards.filter((c) => c.type === tab)
+  const needle = query.trim().toLowerCase()
+  const cards = deck.cards.filter((c) => c.type === tab && (!needle || c.text.toLowerCase().includes(needle)))
 
   async function share() {
     let code = deck!.share_code
@@ -79,8 +86,8 @@ export default function DeckPage() {
   return (
     <main className="screen deck-page">
       <header className="topbar">
-        <button className="btn ghost small" onClick={() => navigate('/decks')}>
-          ← My decks
+        <button className="btn ghost small" onClick={goBack}>
+          ← Back
         </button>
         <span className="grow" />
         <button className="btn ghost small" onClick={() => void copyDeck()}>
@@ -180,12 +187,32 @@ export default function DeckPage() {
             role="tab"
             aria-selected={tab === t}
             className={tab === t ? 'tab on' : 'tab'}
-            onClick={() => setTab(t)}
+            onClick={() => {
+              setTab(t)
+              setZoomIndex(null)
+            }}
           >
             {t === 'black' ? 'Black' : 'White'} ({t === 'black' ? deck.black_count : deck.white_count})
           </button>
         ))}
       </div>
+
+      <input
+        className="search"
+        type="search"
+        placeholder={`Search ${tab} cards`}
+        aria-label="Search cards"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setZoomIndex(null)
+        }}
+      />
+      {needle && (
+        <p className="hint">
+          {cards.length} {cards.length === 1 ? 'match' : 'matches'}
+        </p>
+      )}
 
       {deck.can_edit && (
         <AddCard
@@ -196,17 +223,17 @@ export default function DeckPage() {
       )}
 
       <div className="deck-grid">
-        {cards.map((c) => (
+        {cards.map((c, i) => (
           <Card
             key={c.id}
             kind={c.type}
             text={c.text}
             pick={c.pick}
             size="mini"
-            onClick={deck.can_edit ? () => setEditing(c) : undefined}
+            onClick={deck.can_edit ? () => setEditing(c) : () => setZoomIndex(i)}
           />
         ))}
-        {cards.length === 0 && <p className="muted">No {tab} cards yet.</p>}
+        {cards.length === 0 && <p className="muted">{needle ? 'No cards match.' : `No ${tab} cards yet.`}</p>}
       </div>
 
       {deck.is_owner && (
@@ -224,6 +251,18 @@ export default function DeckPage() {
         >
           {confirmDelete ? 'Tap again to delete this deck' : 'Delete deck'}
         </button>
+      )}
+
+      {zoomIndex !== null && cards.length > 0 && (
+        <CardZoom
+          items={cards.map((c) => ({
+            key: c.id,
+            render: () => <Card kind={c.type} text={c.text} pick={c.pick} size="full" />,
+          }))}
+          startIndex={Math.min(zoomIndex, cards.length - 1)}
+          onClose={() => setZoomIndex(null)}
+          renderActions={() => null}
+        />
       )}
 
       {editing && (
