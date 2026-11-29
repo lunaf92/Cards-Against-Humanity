@@ -1,140 +1,57 @@
 ---
 name: websocket-game-state
-description: WebSocket lifecycle, reconnect handling, event dispatch, and gameplay state management patterns for the Expo frontend.
+description: The room WebSocket, game.state / game.event / game.command, and how the web frontend's roomStore folds them into state. Use when touching ws_rooms.py, the runtime's messages, roomStore or a game screen.
 ---
 
-# WebSocket & Game State Management
+# Room socket and game state
 
 ## When to Use
 
-Use this skill when implementing or modifying the WebSocket connection lifecycle, dispatching or receiving game events, managing `gameStore` or `roomStore`, or building any screen that reacts to real-time server events.
+Use this when changing the room socket (`app/routers/ws_rooms.py`), what the
+game runtime sends (`app/core/game/runtime.py`), the frontend socket client
+(`frontend/src/ws/roomSocket.ts`), `roomStore`, or a game screen.
 
-## WebSocket Architecture
+The message contract is `docs/websocket-protocol.md`; keep it in sync.
 
-- One persistent WebSocket connection per joined room, opened on the Lobby screen and held open through gameplay.
-- Connection is managed by a **custom hook**: `useWebSocket(roomId: string)`.
-- The hook owns the socket reference, open/close lifecycle, and event dispatch into the store.
-- Screens do not touch the socket directly; they read from the store and call store actions.
+## Server side
 
-## Connection Lifecycle
+- One socket per player per room: `/ws/rooms/{room_id}?token=...`. On connect
+  the server sends `room.connected` then `room.state_sync` (room, players and
+  this player's own `game` state, or `null` before the first game).
+- Room-level events (presence, host, config, matchmaking, reactions,
+  reconnect windows) stay in `ws_rooms.py`.
+- Everything about a game goes through the runtime. The router only handles
+  `lobby.start_game` (via `room_games.start_room_game`) and `game.command`
+  (via `game_runtime.command`). Do not add game-specific handlers to the router.
+- The runtime commits before it sends anything, then sends, in this order:
+  each player's `game.state`, then `game.event`s, then `game.over`.
+- Refused moves come back as `error` to the mover only, with their
+  `correlation_id`.
+- Timers are in-process (`app/core/game/timers.py`), saved with the state and
+  re-armed on startup with the time they had left. The app must run as a
+  single process.
+- When a player's reconnect window (60 s) runs out, `RoomService.remove_player`
+  takes them out of the room and the game's `on_player_left` decides the rest.
 
-```
-User joins room
-    ↓
-useWebSocket opens socket: WS /ws/rooms/{room_id}?token={access_token}
-    ↓
-Socket receives events → dispatched into roomStore / gameStore
-    ↓
-User leaves room or navigates to auth stack
-    ↓
-useWebSocket closes socket cleanly
-```
+## Frontend side
 
-- Open the socket in a `useEffect` with a cleanup that calls `socket.close()`.
-- Do not open a new socket on every render; guard with a ref.
-- Token comes from `authStore`. If the access token is refreshed mid-session, close and reopen the socket with the new token.
-
-## Reconnect Handling
-
-The backend keeps a player in the room for **60 seconds** after disconnect before removing them. The frontend must:
-
-1. Detect socket close (`onclose` event).
-2. Start a visible countdown timer in the UI (reconnect banner).
-3. Attempt reconnect with exponential backoff (1s → 2s → 4s → cap at 10s) within the 60-second window.
-4. On successful reconnect, the server sends `game_state_sync`; merge it into `gameStore` as the authoritative restore point.
-5. If the 60-second window expires with no successful reconnect, clear `gameStore` and navigate to home.
-
-## Event Name Constants
-
-Define all WebSocket event type strings in `src/constants/wsEvents.ts`. Never hardcode event strings in hooks or components.
-
-```ts
-// src/constants/wsEvents.ts
-export const WS_EVENTS = {
-  // Lobby
-  ROOM_PLAYER_JOINED: 'room.player_joined',
-  ROOM_PLAYER_LEFT: 'room.player_left',
-  ROOM_HOST_CHANGED: 'room.host_changed',
-  // Matchmaking
-  MATCHMAKING_MATCH_FOUND: 'matchmaking.match_found',
-  MATCHMAKING_COUNTDOWN_STARTED: 'matchmaking.countdown_started',
-  MATCHMAKING_COUNTDOWN_RESET: 'matchmaking.countdown_reset',
-  MATCHMAKING_COUNTDOWN_CANCELED: 'matchmaking.countdown_canceled',
-  MATCHMAKING_LOCKED: 'matchmaking.locked',
-  // Game
-  GAME_STARTED: 'game.started',
-  ROUND_STARTED: 'round.started',
-  CARDS_SUBMITTED: 'game.cards_submitted',
-  ROUND_JUDGE: 'round.judge',
-  ROUND_RESULT: 'round.result',
-  GAME_OVER: 'game.over',
-  GAME_STATE_SYNC: 'game.state_sync',
-  // Commands (outbound)
-  CMD_START_GAME: 'START_GAME',
-  CMD_SUBMIT_CARDS: 'SUBMIT_CARDS',
-  CMD_PICK_WINNER: 'PICK_WINNER',
-} as const;
-```
-
-## Store Responsibilities
-
-### `roomStore`
-- Holds: `roomId`, `players[]`, `hostId`, `status`, `matchmakingCountdownEndsAt`
-- Updated by: lobby events (`player_joined`, `player_left`, `host_changed`) and matchmaking events.
-- Reset on: leaving the room or navigating to home.
-
-### `gameStore`
-- Holds: `roundNumber`, `czarId`, `blackCard`, `hand[]`, `submissions[]`, `scores{}`, `phase` (`waiting_submissions` | `judging` | `round_result` | `game_over`)
-- Updated by: `game.started`, `round.started`, `round.judge`, `round.result`, `game.over`, `game.state_sync`.
-- `hand` is the player's private white cards — never shared with other players.
-- Reset on: game over or leaving the room.
-
-## Sending Commands
-
-Outbound commands are plain JSON messages. Send via the socket ref held in `useWebSocket`:
-
-```ts
-sendCommand({ type: WS_EVENTS.CMD_SUBMIT_CARDS, card_ids: ['abc', 'def'] });
-```
-
-- Validate locally before sending (e.g. card count matches pick count) to avoid round-trip errors.
-- Disable the Submit button after sending; re-enable only if an error event is received.
-
-## Czar Timeout Behavior
-
-The backend automatically skips a round when the active Czar disconnects and their reconnect window expires. The next `round.started` event is emitted automatically. The frontend must:
-
-- Handle `round.started` at any time, including when the current phase is not `round_result`.
-- Reset all submission and judging state when `round.started` arrives.
-- Show a brief "Czar disconnected — next round" toast before the new round UI renders.
-
-## Gameplay Phase State Machine
-
-```
-game.started
-    ↓
-round.started  →  phase = 'waiting_submissions'
-    ↓ (all submitted or timer expires)
-round.judge    →  phase = 'judging'
-    ↓ (Czar picks winner)
-round.result   →  phase = 'round_result'
-    ↓ (win condition not met)
-round.started  →  phase = 'waiting_submissions'  (loop)
-    ↓ (win condition met)
-game.over      →  phase = 'game_over'
-```
-
-The `phase` value in `gameStore` drives which gameplay sub-screen is shown. Use a single `GameScreen` component that renders conditionally based on `phase`.
-
-## Timer Bar
-
-- `round.started` includes `round_expires_at` (ISO timestamp from backend).
-- Derive elapsed fraction client-side using `Date.now()` and a `setInterval` at 100ms.
-- Do not trust client-side countdown as authoritative; it is display only.
-- Cancel the interval when phase advances past `waiting_submissions`.
+- `RoomSocket` owns the connection: ping every 25 s, reconnect with backoff,
+  token refresh on close 4401, stop on 4403/4404.
+- `roomStore.applyEvent` folds every server event into state:
+  - `room.state_sync` replaces room, players and `game`.
+  - `game.state` replaces `game`, ignoring a copy older than the current
+    `version`.
+  - `game.event` drives sounds and notices only (`onCahEvent` today). The
+    screen never depends on an event arriving; it draws from `game.view`.
+  - `game.over` sets `gameOver` from the result summary and finishes the room.
+- Screens read the store and call actions (`sendCommand`, `startGame`,
+  `sendReaction`); they never touch the socket.
+- Unknown events are ignored, so the server can add new ones.
 
 ## Expected Validation
 
-- Unit test the `useWebSocket` hook with a mocked WebSocket to confirm event dispatch and reconnect logic.
-- Component test the GameScreen sub-states by injecting mock `gameStore` values.
-- End-to-end: run backend via `docker compose up`, connect three test clients, and exercise the full round loop.
+- Store tests in `frontend/src/stores/roomStore.test.ts` for new events.
+- Websocket endpoint tests in `tests/endpoints/test_ws_rooms.py` read each
+  player's `game.state` before that change's `game.event`s.
+- End to end: three browser contexts at phone width through a full round,
+  plus a reload mid-game.
