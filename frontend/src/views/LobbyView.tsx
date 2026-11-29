@@ -8,8 +8,10 @@ import { useRoomStore } from '../stores/roomStore'
 import { Stepper } from '../pages/HomePage'
 import { PlayerList } from '../components/PlayerList'
 import { MuteButton, ReactionButton } from '../components/Reactions'
+import { DEFAULT_GAME_ID, gameModule } from '../games'
 
-const MIN_PLAYERS = 3
+// Rooms all play the default game for now; its minimum decides when Start unlocks.
+const MIN_PLAYERS = gameModule(DEFAULT_GAME_ID)?.minPlayers ?? 3
 
 export default function LobbyView({ meId }: { meId: string }) {
   const navigate = useNavigate()

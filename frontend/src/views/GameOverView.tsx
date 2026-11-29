@@ -1,21 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { decksApi } from '../api/endpoints'
-import type { RoomDeck } from '../api/types'
+import type { GameResult, Player, RoomDeck } from '../api/types'
 import { PlayerList } from '../components/PlayerList'
 import { useRoomStore } from '../stores/roomStore'
+import { gameModule } from '../games'
 
 export default function GameOverView({ meId }: { meId: string }) {
   const navigate = useNavigate()
   const gameOver = useRoomStore((s) => s.gameOver)
+  const gameId = useRoomStore((s) => s.game?.game_id)
   const players = useRoomStore((s) => s.players)
   const room = useRoomStore((s) => s.room)!
-  const winner = players.find((p) => p.player_id === gameOver?.winner_player_id)
-
-  let title = 'Game over'
-  if (gameOver?.reason === 'not_enough_players') title = 'Not enough players left to keep going'
-  else if (gameOver?.winner_player_id === meId) title = 'You won! 🏆'
-  else if (winner) title = `${winner.username} wins!`
+  const title = gameOver ? resultTitle(gameOver, gameId, meId, players) : 'Game over'
 
   return (
     <main className="screen gameover stack">
@@ -30,6 +27,16 @@ export default function GameOverView({ meId }: { meId: string }) {
       </button>
     </main>
   )
+}
+
+// The shared heading: the game may word it, otherwise name the winner(s).
+function resultTitle(result: GameResult, gameId: string | undefined, meId: string, players: Player[]): string {
+  if (result.summary.reason === 'not_enough_players') return 'Not enough players left to keep going'
+  const custom = gameModule(gameId)?.resultTitle?.(result, { meId, players })
+  if (custom) return custom
+  if (result.winners.includes(meId)) return result.winners.length > 1 ? 'Your side won! 🏆' : 'You won! 🏆'
+  const names = players.filter((p) => result.winners.includes(p.player_id)).map((p) => p.username)
+  return names.length ? `${names.join(' & ')} win${names.length > 1 ? '' : 's'}!` : 'Game over'
 }
 
 // Public decks people made that this game used: anyone can take a copy home and add to it.

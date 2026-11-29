@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 import app.core.database as database_module
 from app.main import app
 from app.core.database import get_db
-from app.models import Card, Deck, DeckMember, RoomDeck, GameRound, Room, RoomPlayer, Submission, TokenRevocation, User
+from app.models import Card, Deck, DeckMember, RoomDeck, GameRound, Room, RoomPlayer, Submission, TokenRevocation, User, GameState
 
 
 @pytest_asyncio.fixture
@@ -30,6 +30,7 @@ async def test_db():
                 RoomPlayer.__table__,
                 GameRound.__table__,
                 Submission.__table__,
+                GameState.__table__,
             ],
         )
 

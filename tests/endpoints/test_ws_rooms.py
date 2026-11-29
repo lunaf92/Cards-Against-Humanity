@@ -3,14 +3,12 @@
 import asyncio
 from uuid import UUID, uuid4
 
-import redis.asyncio as redis
 from fastapi import status
 from starlette.websockets import WebSocketDisconnect
 
-from app.core.config import settings
-from app.models import Card
+from app.models import Card, Room
 from app.routers import rooms as rooms_router
-from app.services.rooms import RoomService, MATCHMAKING_QUEUE_KEY
+from app.services.rooms import RoomService
 from app.routers import ws_rooms as ws_rooms_router
 
 
@@ -163,45 +161,13 @@ def _get_player_id(sync_event: dict, username: str) -> str:
     )
 
 
-def _get_current_hand(room_id: str, user_id: str) -> list[str]:
-    """Load the player's current dealt hand directly from Redis."""
-
-    async def _load() -> list[str]:
-        redis_client = redis.from_url(settings.REDIS_URL)
-        try:
-            hand = await RoomService.get_player_hand(
-                redis_client,
-                UUID(room_id),
-                UUID(user_id),
-            )
-            return [str(card_id) for card_id in hand]
-        finally:
-            await redis_client.aclose()
-
-    return asyncio.run(_load())
-
-
-def _receive_broadcast(websockets, expected_event: str) -> list[dict]:
-    """Receive the next broadcast event on all connected room websockets."""
-    skipped_events = {
-        "room.connected",
-        "room.player_joined",
-        "room.player_left",
-        "room.host_changed",
-        "player.hand",
-    }
-    events = []
-    for websocket in websockets:
-        for _ in range(6):
-            event = websocket.receive_json()
-            if event["event"] == expected_event:
-                events.append(event)
-                break
-            assert event["event"] in skipped_events
-        else:
-            assert False, f"Expected {expected_event} event"
-
-    return events
+def _next_event(websocket, match, limit: int = 15) -> dict:
+    """Read events until one matches; game.state and presence events may come first."""
+    for _ in range(limit):
+        event = websocket.receive_json()
+        if match(event):
+            return event
+    assert False, "Expected event did not arrive"
 
 
 def _receive_next_matching_event(websocket, expected_event: str, allowed_events: set[str]) -> dict:
@@ -212,6 +178,31 @@ def _receive_next_matching_event(websocket, expected_event: str, allowed_events:
             return event
         assert event["event"] in allowed_events
     assert False, f"Expected {expected_event} event"
+
+
+def _is_game_event(kind: str):
+    return lambda e: e["event"] == "game.event" and e["payload"]["type"] == kind
+
+
+def _is_state(e: dict) -> bool:
+    return e["event"] == "game.state"
+
+
+def _receive_game_event(websockets, kind: str) -> list[dict]:
+    """The next game.event of this kind on every socket."""
+    return [_next_event(ws, _is_game_event(kind)) for ws in websockets]
+
+
+def _receive_state(websockets) -> list[dict]:
+    """The next game.state on every socket (each player's own view)."""
+    return [_next_event(ws, _is_state) for ws in websockets]
+
+
+def _send_command(websocket, command: str, correlation_id: str | None = None, **payload) -> None:
+    message = {"event": "game.command", "payload": {"command": command, "payload": payload}}
+    if correlation_id:
+        message["correlation_id"] = correlation_id
+    websocket.send_json(message)
 
 
 def test_ws_lobby_presence_events_and_host_transfer_on_disconnect(client):
@@ -344,23 +335,12 @@ def test_ws_matchmaking_locked_when_host_starts_from_random_lobby(client, monkey
 
         host_socket.send_json({"event": "lobby.start_game", "payload": {}})
 
-        # Find matchmaking.locked and game.started events, skipping intermediate room events
-        locked_event = None
-        game_started = None
-        for _ in range(12):  # Increased limit to account for more intermediate events
-            event = host_socket.receive_json()
-            if event["event"] == "matchmaking.locked" and locked_event is None:
-                locked_event = event
-            elif event["event"] == "game.started":
-                game_started = event
-            # Continue collecting until we have both events or run out of iterations
-            if locked_event is not None and game_started is not None:
-                break
-        
-        assert locked_event is not None, "Expected matchmaking.locked event"
+        locked_event = _next_event(host_socket, lambda e: e["event"] == "matchmaking.locked")
         assert locked_event["payload"]["reason"] == "host_started"
         assert locked_event["payload"]["player_count"] == 3
-        assert game_started is not None, "Expected game.started event"
+        state = _next_event(guest_socket, _is_state)
+        assert state["payload"]["game_id"] == "cah"
+        assert state["payload"]["status"] == "active"
 
 
 def test_ws_reconnect_window_events_and_flow(client):
@@ -489,23 +469,18 @@ def test_ws_malformed_messages_return_errors_without_dropping_the_socket(client)
             assert error_event["event"] == "error"
             assert error_event["payload"]["code"] == "INVALID_PAYLOAD"
 
-        # Wrong field types inside a command payload are rejected the same way.
-        websocket.send_json(
-            {
-                "event": "game.submit_cards",
-                "correlation_id": 12,
-                "payload": {"round_id": 7, "white_card_ids": "abc"},
-            }
-        )
-        error_event = websocket.receive_json()
-        assert error_event["payload"]["code"] == "INVALID_PAYLOAD"
+        # A game command needs a command name and an object payload.
+        for bad_payload in ({}, {"command": 7}, {"command": "submit_cards", "payload": "abc"}):
+            websocket.send_json({"event": "game.command", "correlation_id": 12, "payload": bad_payload})
+            error_event = websocket.receive_json()
+            assert error_event["payload"]["code"] == "INVALID_PAYLOAD"
 
         websocket.send_json({"event": "client.ping", "payload": {}})
         assert websocket.receive_json()["event"] == "server.pong"
 
 
 def test_ws_round_start_delivers_private_hand_and_resync_snapshot(client, test_db):
-    """Players get their hand with card texts on round start and again via state sync."""
+    """Each player gets only their own hand in game.state, and again via state sync."""
     white_cards = _seed_cards(
         test_db,
         black_cards=[("Prompt _", 1)],
@@ -520,32 +495,36 @@ def test_ws_round_start_delivers_private_hand_and_resync_snapshot(client, test_d
     _join_room(client, guest_one_token, room_code, "roompass")
     _join_room(client, guest_two_token, room_code, "roompass")
 
-    with client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket:
+    with (
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_one_token}") as guest_socket,
+    ):
         _consume_bootstrap(host_socket)
+        _consume_bootstrap(guest_socket)
         host_socket.send_json({"event": "lobby.start_game", "payload": {}})
 
-        assert host_socket.receive_json()["event"] == "game.started"
-        round_started = host_socket.receive_json()
-        assert round_started["event"] == "round.started"
-
-        hand_event = host_socket.receive_json()
-        assert hand_event["event"] == "player.hand"
-        assert hand_event["payload"]["round_id"] == round_started["payload"]["round_id"]
-        hand = hand_event["payload"]["hand"]
-        assert len(hand) == 10
-        assert all(white_cards[card["id"]] == card["text"] for card in hand)
+        host_state, guest_state = _receive_state([host_socket, guest_socket])
+        host_view = host_state["payload"]["view"]
+        guest_view = guest_state["payload"]["view"]
+        assert len(host_view["hand_cards"]) == 10
+        assert all(white_cards[card["id"]] == card["text"] for card in host_view["hand_cards"])
+        assert not set(host_view["hand"]) & set(guest_view["hand"])
+        assert host_view["status"] == "waiting" and host_view["round_number"] == 1
+        assert host_state["payload"]["timers"]["submit"] is not None
 
         host_socket.send_json({"event": "room.state_sync.request", "payload": {}})
-        game = host_socket.receive_json()["payload"]["game"]
-        assert game["hand_cards"] == hand
-        assert game["has_submitted"] is False
-        assert game["submitted_player_ids"] == []
+        sync = _next_event(host_socket, lambda e: e["event"] == "room.state_sync")
+        game = sync["payload"]["game"]
+        assert sync["payload"]["room"]["status"] == "in_progress"
+        assert game["view"]["hand_cards"] == host_view["hand_cards"]
+        assert game["view"]["has_submitted"] is False
+        assert game["view"]["submitted_player_ids"] == []
         # The running round timer is exposed so a reconnecting client can show it.
-        assert game["phase_expires_at"] is not None
+        assert game["view"]["phase_expires_at"] is not None
 
 
 def test_ws_lobby_start_game_requires_host_and_emits_round_start(client, test_db):
-    """Non-host start fails; host start emits game-start and round-start events."""
+    """Non-host start fails; host start sends game.state and the round-start events."""
     _seed_cards(
         test_db,
         black_cards=[("Prompt _", 1)],
@@ -561,243 +540,198 @@ def test_ws_lobby_start_game_requires_host_and_emits_round_start(client, test_db
     _join_room(client, guest_two_token, room_code, "roompass")
 
     with client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_one_token}") as guest_socket:
-        guest_socket.receive_json()  # room.connected
-        guest_socket.receive_json()  # room.state_sync
-
+        _consume_bootstrap(guest_socket)
         guest_socket.send_json(
-            {
-                "event": "lobby.start_game",
-                "correlation_id": str(uuid4()),
-                "payload": {},
-            }
+            {"event": "lobby.start_game", "correlation_id": str(uuid4()), "payload": {}}
         )
-
         not_host_error = guest_socket.receive_json()
         assert not_host_error["event"] == "error"
         assert not_host_error["payload"]["code"] == "NOT_HOST"
 
-    correlation_id = str(uuid4())
     with client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket:
-        host_socket.receive_json()  # room.connected
-        host_socket.receive_json()  # room.state_sync
+        _consume_bootstrap(host_socket)
+        host_socket.send_json({"event": "lobby.start_game", "payload": {}})
 
-        host_socket.send_json(
-            {
-                "event": "lobby.start_game",
-                "correlation_id": correlation_id,
-                "payload": {},
-            }
-        )
+        state = _next_event(host_socket, _is_state)
+        assert state["payload"]["view"]["round_number"] == 1
+        game_started = _next_event(host_socket, _is_game_event("game.started"))
+        assert game_started["payload"]["data"]["round_number"] == 1
+        round_started = _next_event(host_socket, _is_game_event("round.started"))
+        assert round_started["payload"]["data"]["black_card"]["text"] == "Prompt _"
 
-        game_started = host_socket.receive_json()
-        assert game_started["event"] == "game.started"
-        assert game_started["correlation_id"] == correlation_id
-        assert game_started["payload"]["round_number"] == 1
+        # A second start is refused.
+        host_socket.send_json({"event": "lobby.start_game", "payload": {}})
+        error = _next_event(host_socket, lambda e: e["event"] == "error")
+        assert error["payload"]["code"] == "STATE_CONFLICT"
 
-        round_started = host_socket.receive_json()
-        assert round_started["event"] == "round.started"
-        assert round_started["payload"]["round_number"] == 1
-        assert round_started["payload"]["black_card"]["text"] == "Prompt _"
+
+def test_ws_start_is_refused_with_too_few_players(client, test_db):
+    """The game's minimum player count is enforced and the room stays in the lobby."""
+    _seed_cards(test_db, black_cards=[("Prompt _", 1)], white_cards=[f"w{i}" for i in range(30)])
+    host_token = _register_and_get_access_token(client, "ws_few_host")
+    room_id = _create_private_room(client, host_token)
+
+    with client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket:
+        _consume_bootstrap(host_socket)
+        host_socket.send_json({"event": "lobby.start_game", "payload": {}})
+        error = _next_event(host_socket, lambda e: e["event"] == "error")
+        assert error["payload"]["code"] == "STATE_CONFLICT"
+        host_socket.send_json({"event": "room.state_sync.request", "payload": {}})
+        sync = _next_event(host_socket, lambda e: e["event"] == "room.state_sync")
+        assert sync["payload"]["room"]["status"] == "lobby"
+        assert sync["payload"]["game"] is None
 
 
 def test_ws_game_commands_reject_when_game_not_started(client):
-    """Submit/pick commands return game-not-started while room remains lobby."""
+    """Game commands return GAME_NOT_ACTIVE while the room is still a lobby."""
     host_token = _register_and_get_access_token(client, "ws_game_not_started_host")
     room_id = _create_private_room(client, host_token)
 
     with client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as websocket:
-        websocket.receive_json()  # room.connected
-        websocket.receive_json()  # room.state_sync
-
-        websocket.send_json(
-            {
-                "event": "game.submit_cards",
-                "correlation_id": str(uuid4()),
-                "payload": {
-                    "round_id": str(uuid4()),
-                    "white_card_ids": [str(uuid4())],
-                },
-            }
-        )
-        submit_error = websocket.receive_json()
-        assert submit_error["event"] == "error"
-        assert submit_error["payload"]["code"] == "GAME_NOT_STARTED"
-
-        websocket.send_json(
-            {
-                "event": "game.pick_winner",
-                "correlation_id": str(uuid4()),
-                "payload": {
-                    "round_id": str(uuid4()),
-                    "submission_id": str(uuid4()),
-                },
-            }
-        )
-        pick_error = websocket.receive_json()
-        assert pick_error["event"] == "error"
-        assert pick_error["payload"]["code"] == "GAME_NOT_STARTED"
+        _consume_bootstrap(websocket)
+        correlation_id = str(uuid4())
+        _send_command(websocket, "submit_cards", correlation_id, round_id=str(uuid4()),
+                      white_card_ids=[str(uuid4())])
+        error = websocket.receive_json()
+        assert error["event"] == "error"
+        assert error["payload"]["code"] == "GAME_NOT_ACTIVE"
+        assert error["correlation_id"] == correlation_id
 
 
-def _disable_wallclock_timers(monkeypatch):
-    """Disable round/judging wall-clock timers so slow runs (e.g. under coverage)
-    cannot trigger auto-submit mid-test. Timer behavior gets dedicated tests."""
-    monkeypatch.setattr(ws_rooms_router, "_schedule_round_timer_task", lambda *args, **kwargs: None)
-    monkeypatch.setattr(ws_rooms_router, "_schedule_judging_timer_task", lambda *args, **kwargs: None)
-
-
-def test_ws_submit_cards_happy_path_transitions_room_to_judging(client, test_db, monkeypatch):
-    """Two player submissions move the room from waiting to judging."""
-    _disable_wallclock_timers(monkeypatch)
+def _start_three_player_game(client, test_db, prefix: str, *, winning_score: int = 8, blacks=1):
+    """Seed cards, seat three players, connect them and start. Returns sockets context data."""
     white_cards = _seed_cards(
         test_db,
-        black_cards=[("Prompt _", 1)],
-        white_cards=["First answer", "Second answer"]
-        + [f"Submit filler {index}" for index in range(30)],
+        black_cards=[(f"Prompt {i} _", 1) for i in range(blacks)],
+        white_cards=[f"{prefix} answer {index}" for index in range(34)],
     )
+    tokens = [_register_and_get_access_token(client, f"{prefix}_{i}") for i in range(3)]
+    room_id, room_code = _create_private_room_with_code(client, tokens[0])
+    for token in tokens[1:]:
+        _join_room(client, token, room_code, "roompass")
 
-    host_token = _register_and_get_access_token(client, "ws_submit_host")
-    guest_one_token = _register_and_get_access_token(client, "ws_submit_guest_1")
-    guest_two_token = _register_and_get_access_token(client, "ws_submit_guest_2")
+    async def _set_winning_score() -> None:
+        # Below the API's minimum, so a test game can end after one round.
+        async with test_db() as session:
+            room = await session.get(Room, UUID(room_id))
+            room.winning_score = winning_score
+            await session.commit()
 
-    room_id, room_code = _create_private_room_with_code(client, host_token)
-    _join_room(client, guest_one_token, room_code, "roompass")
-    _join_room(client, guest_two_token, room_code, "roompass")
+    asyncio.run(_set_winning_score())
+    return white_cards, tokens, room_id
+
+
+def test_ws_submit_cards_happy_path_transitions_room_to_judging(client, test_db):
+    """Two player submissions move the round from waiting to anonymous judging."""
+    white_cards, tokens, room_id = _start_three_player_game(client, test_db, "ws_submit")
 
     with (
-        client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket,
-        client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_one_token}") as guest_one_socket,
-        client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_two_token}") as guest_two_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[0]}") as host_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[1]}") as guest_one_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[2]}") as guest_two_socket,
     ):
         sockets = [host_socket, guest_one_socket, guest_two_socket]
-        host_sync = _consume_bootstrap(host_socket)
-        guest_one_sync = _consume_bootstrap(guest_one_socket)
-        guest_two_sync = _consume_bootstrap(guest_two_socket)
-        guest_one_user_id = _get_player_id(guest_one_sync, "ws_submit_guest_1")
-        guest_two_user_id = _get_player_id(guest_two_sync, "ws_submit_guest_2")
+        for socket in sockets:
+            _consume_bootstrap(socket)
 
         host_socket.send_json({"event": "lobby.start_game", "payload": {}})
-        _receive_broadcast(sockets, "game.started")
-        round_started_events = _receive_broadcast(sockets, "round.started")
-        round_id = round_started_events[0]["payload"]["round_id"]
-        guest_one_hand = _get_current_hand(room_id, guest_one_user_id)
-        guest_two_hand = _get_current_hand(room_id, guest_two_user_id)
+        views = [s["payload"]["view"] for s in _receive_state(sockets)]
+        round_id = views[0]["round_id"]
+        assert views[0]["czar_id"] == views[1]["czar_id"]
+        guest_one_card = views[1]["hand"][0]
+        guest_two_card = views[2]["hand"][0]
 
-        guest_one_socket.send_json(
-            {
-                "event": "game.submit_cards",
-                "payload": {
-                    "round_id": round_id,
-                    "white_card_ids": [guest_one_hand[0]],
-                },
-            }
-        )
-        accepted_events = _receive_broadcast(sockets, "round.submission_accepted")
-        assert accepted_events[0]["payload"]["submitted_count"] == 1
-        assert accepted_events[0]["payload"]["required_count"] == 2
+        _send_command(guest_one_socket, "submit_cards", round_id=round_id, white_card_ids=[guest_one_card])
+        own = _next_event(guest_one_socket, _is_state)["payload"]["view"]
+        assert own["has_submitted"] is True and guest_one_card not in own["hand"]
+        accepted = _receive_game_event(sockets, "round.submission_accepted")
+        assert accepted[0]["payload"]["data"]["submitted_count"] == 1
+        assert accepted[0]["payload"]["data"]["required_count"] == 2
 
-        guest_two_socket.send_json(
-            {
-                "event": "game.submit_cards",
-                "payload": {
-                    "round_id": round_id,
-                    "white_card_ids": [guest_two_hand[0]],
-                },
-            }
-        )
-        judging_events = _receive_broadcast(sockets, "round.judging")
-        submissions = judging_events[0]["payload"]["submissions"]
-        assert len(submissions) == 2
-        flattened = {text for submission in submissions for text in submission["white_card_texts"]}
-        assert flattened == {white_cards[guest_one_hand[0]], white_cards[guest_two_hand[0]]}
+        # The czar can't play, and the same player can't play twice.
+        _send_command(host_socket, "submit_cards", round_id=round_id, white_card_ids=[views[0]["hand"][0]])
+        error = _next_event(host_socket, lambda e: e["event"] == "error")
+        assert error["payload"]["code"] == "NOT_CZAR"
+
+        _send_command(guest_two_socket, "submit_cards", round_id=round_id, white_card_ids=[guest_two_card])
+        judging = _receive_state(sockets)[0]["payload"]["view"]
+        assert judging["status"] == "judging"
+        flattened = {t for s in judging["submissions"] for t in s["white_card_texts"]}
+        assert flattened == {white_cards[guest_one_card], white_cards[guest_two_card]}
 
 
-def test_ws_pick_winner_happy_path_starts_next_round(client, test_db, monkeypatch):
-    """Winner selection updates scores and automatically starts the next round."""
-    _disable_wallclock_timers(monkeypatch)
-    white_cards = _seed_cards(
-        test_db,
-        black_cards=[("Prompt _", 1), ("Another prompt _", 1)],
-        white_cards=["Winning answer", "Other answer"]
-        + [f"Pick filler {index}" for index in range(32)],
-    )
-
-    host_token = _register_and_get_access_token(client, "ws_pick_host")
-    guest_one_token = _register_and_get_access_token(client, "ws_pick_guest_1")
-    guest_two_token = _register_and_get_access_token(client, "ws_pick_guest_2")
-
-    room_id, room_code = _create_private_room_with_code(client, host_token, winning_score=3)
-    _join_room(client, guest_one_token, room_code, "roompass")
-    _join_room(client, guest_two_token, room_code, "roompass")
+def test_ws_pick_winner_happy_path_starts_next_round(client, test_db):
+    """The czar's pick scores a point and the next round starts with the next czar."""
+    white_cards, tokens, room_id = _start_three_player_game(client, test_db, "ws_pick", blacks=2)
 
     with (
-        client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket,
-        client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_one_token}") as guest_one_socket,
-        client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_two_token}") as guest_two_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[0]}") as host_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[1]}") as guest_one_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[2]}") as guest_two_socket,
     ):
         sockets = [host_socket, guest_one_socket, guest_two_socket]
-        host_sync = _consume_bootstrap(host_socket)
-        guest_one_sync = _consume_bootstrap(guest_one_socket)
-        guest_two_sync = _consume_bootstrap(guest_two_socket)
-        guest_one_user_id = _get_player_id(guest_one_sync, "ws_pick_guest_1")
-        guest_two_user_id = _get_player_id(guest_two_sync, "ws_pick_guest_2")
+        for socket in sockets:
+            _consume_bootstrap(socket)
 
         host_socket.send_json({"event": "lobby.start_game", "payload": {}})
-        _receive_broadcast(sockets, "game.started")
-        round_started_events = _receive_broadcast(sockets, "round.started")
-        first_round = round_started_events[0]["payload"]
-        guest_one_hand = _get_current_hand(room_id, guest_one_user_id)
-        guest_two_hand = _get_current_hand(room_id, guest_two_user_id)
-        guest_one_card_id = guest_one_hand[0]
-        guest_two_card_id = guest_two_hand[0]
+        views = [s["payload"]["view"] for s in _receive_state(sockets)]
+        first = views[0]
+        winning_card = views[1]["hand"][0]
+        _send_command(guest_one_socket, "submit_cards", round_id=first["round_id"], white_card_ids=[winning_card])
+        _receive_state(sockets)
+        _send_command(guest_two_socket, "submit_cards", round_id=first["round_id"],
+                      white_card_ids=[views[2]["hand"][0]])
+        judging = _receive_state(sockets)[0]["payload"]["view"]
+        winner = next(s for s in judging["submissions"] if s["white_card_texts"] == [white_cards[winning_card]])
 
-        guest_one_socket.send_json(
-            {
-                "event": "game.submit_cards",
-                "payload": {
-                    "round_id": first_round["round_id"],
-                    "white_card_ids": [guest_one_card_id],
-                },
-            }
-        )
-        _receive_broadcast(sockets, "round.submission_accepted")
+        _send_command(guest_one_socket, "pick_winner", round_id=first["round_id"], submission_id=winner["submission_id"])
+        assert _next_event(guest_one_socket, lambda e: e["event"] == "error")["payload"]["code"] == "NOT_CZAR"
 
-        guest_two_socket.send_json(
-            {
-                "event": "game.submit_cards",
-                "payload": {
-                    "round_id": first_round["round_id"],
-                    "white_card_ids": [guest_two_card_id],
-                },
-            }
-        )
-        judging_events = _receive_broadcast(sockets, "round.judging")
-        winning_submission = next(
-            submission
-            for submission in judging_events[0]["payload"]["submissions"]
-            if submission["white_card_texts"] == [white_cards[guest_one_card_id]]
-        )
+        _send_command(host_socket, "pick_winner", round_id=first["round_id"], submission_id=winner["submission_id"])
+        next_view = _receive_state(sockets)[1]["payload"]["view"]
+        assert next_view["round_number"] == 2
+        assert next_view["czar_id"] != first["czar_id"]
+        assert len(next_view["hand"]) == 10
+        assert next_view["last_result"]["winning_texts"] == [white_cards[winning_card]]
+        assert next_view["scores"][next_view["last_result"]["winner_player_id"]] == 1
+        assert next_view["black_card"]["text"] != first["black_card"]["text"]
+        result = _next_event(host_socket, _is_game_event("round.result"))
+        assert result["payload"]["data"]["winning_submission_id"] == winner["submission_id"]
 
-        host_socket.send_json(
-            {
-                "event": "game.pick_winner",
-                "payload": {
-                    "round_id": first_round["round_id"],
-                    "submission_id": winning_submission["submission_id"],
-                },
-            }
-        )
-        result_events = _receive_broadcast(sockets, "round.result")
-        scores = {row["player_id"]: row["score"] for row in result_events[0]["payload"]["scores"]}
-        assert max(scores.values()) == 1
 
-        next_round_events = _receive_broadcast(sockets, "round.started")
-        next_round = next_round_events[0]["payload"]
-        assert next_round["round_number"] == 2
-        assert next_round["czar_id"] != first_round["czar_id"]
-        # Black cards are drawn from a shuffled per-room deck, so round order is
-        # random — but the second round must use the other seeded card.
-        assert next_round["black_card"]["text"] in {"Prompt _", "Another prompt _"}
-        assert next_round["black_card"]["text"] != first_round["black_card"]["text"]
+def test_ws_game_over_finishes_the_room_and_keeps_scores(client, test_db):
+    """Reaching the winning score ends the game, finishes the room and saves scores."""
+    white_cards, tokens, room_id = _start_three_player_game(client, test_db, "ws_over", winning_score=1)
+
+    with (
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[0]}") as host_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[1]}") as guest_one_socket,
+        client.websocket_connect(f"/ws/rooms/{room_id}?token={tokens[2]}") as guest_two_socket,
+    ):
+        sockets = [host_socket, guest_one_socket, guest_two_socket]
+        syncs = [_consume_bootstrap(socket) for socket in sockets]
+        guest_one_id = _get_player_id(syncs[1], "ws_over_1")
+        host_socket.send_json({"event": "lobby.start_game", "payload": {}})
+        views = [s["payload"]["view"] for s in _receive_state(sockets)]
+        round_id = views[0]["round_id"]
+        _send_command(guest_one_socket, "submit_cards", round_id=round_id, white_card_ids=[views[1]["hand"][0]])
+        _receive_state(sockets)
+        _send_command(guest_two_socket, "submit_cards", round_id=round_id, white_card_ids=[views[2]["hand"][0]])
+        judging = _receive_state(sockets)[0]["payload"]["view"]
+        pick = next(s for s in judging["submissions"]
+                    if s["white_card_texts"] == [white_cards[views[1]["hand"][0]]])
+        _send_command(host_socket, "pick_winner", round_id=round_id, submission_id=pick["submission_id"])
+
+        over = _next_event(host_socket, lambda e: e["event"] == "game.over")
+        assert over["payload"]["winners"] == [guest_one_id]
+        assert over["payload"]["summary"]["reason"] == "winning_score_reached"
+
+        host_socket.send_json({"event": "room.state_sync.request", "payload": {}})
+        sync = _next_event(host_socket, lambda e: e["event"] == "room.state_sync")
+        assert sync["payload"]["room"]["status"] == "finished"
+        scores = {p["player_id"]: p["score"] for p in sync["payload"]["players"]}
+        assert scores[guest_one_id] == 1
+        assert sync["payload"]["game"]["status"] == "over"
 
 
 def test_ws_reconnect_timeout_task_emits_removed_timeout(monkeypatch):

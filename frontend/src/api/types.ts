@@ -87,26 +87,37 @@ export interface Submission {
   white_card_texts: string[]
 }
 
-export interface GameSnapshot {
-  round_id: string
-  round_number: number
-  status: 'waiting' | 'judging'
-  czar_id: string
-  submitted_count: number
-  required_count: number
-  submitted_player_ids: string[]
-  has_submitted: boolean
-  black_card: BlackCard
-  hand: string[]
-  hand_cards: WhiteCard[]
-  submissions?: Submission[]
-  phase_expires_at: string | null
+// Every game sends each player their own game.state: the same envelope for any
+// game, with a game-specific `view` holding only what that player may see.
+export interface GameState<V = unknown> {
+  game_id: string
+  status: 'active' | 'over'
+  version: number
+  players: { id: string; name: string; seat: number }[]
+  // Running timers by name, as ISO deadlines.
+  timers: Record<string, string>
+  result: GameResult | null
+  view: V
+}
+
+export interface GameResult {
+  winners: string[]
+  // Game-specific. By convention `reason`, and `scoreboard: {player_id, score}[]`
+  // when the game keeps scores. The framework itself ends games with
+  // reason "not_enough_players".
+  summary: Record<string, unknown>
+}
+
+// A game.event: something that just happened, for sounds and notices.
+export interface GameEvent {
+  type: string
+  data: Record<string, unknown>
 }
 
 export interface StateSyncPayload {
   room: Room
   players: Player[]
-  game: GameSnapshot | null
+  game: GameState | null
 }
 
 export interface WSEnvelope<P = Record<string, unknown>> {
