@@ -85,7 +85,7 @@ def test_create_room_and_get_room_details(client):
     assert created["room_kind"] == "private"
     assert created["status"] == "lobby"
     assert len(created["players"]) == 1
-    assert created["players"][0]["username"] == "room_host_user"
+    assert created["players"][0]["display_name"] == "room_host_user"
 
     room_id = created["id"]
     details_response = client.get(f"/rooms/{room_id}", headers=_auth_headers(token))

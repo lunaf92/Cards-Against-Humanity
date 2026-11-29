@@ -45,6 +45,6 @@ export const cah: GameModule = {
     const winnerId = (result.summary as unknown as CahSummary).winner_player_id
     if (winnerId === meId) return 'You won! 🏆'
     const winner = players.find((p) => p.player_id === winnerId)
-    return winner ? `${winner.username} wins!` : null
+    return winner ? `${winner.display_name} wins!` : null
   },
 }

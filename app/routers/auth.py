@@ -46,7 +46,7 @@ async def register(user_data: UserCreate, db: AsyncSession = Depends(get_db)):
     # Register user; unique constraints are the authority under concurrent requests
     try:
         user = await AuthService.register_user(
-            db, user_data.username, user_data.email or "", user_data.password
+            db, user_data.username, user_data.email or "", user_data.password, user_data.display_name
         )
         await db.commit()
     except IntegrityError:

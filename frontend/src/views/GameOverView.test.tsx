@@ -7,7 +7,7 @@ import GameOverView from './GameOverView'
 vi.mock('../api/endpoints', () => ({ decksApi: { usable: () => Promise.resolve([]) } }))
 
 const players = ['u1', 'u2', 'u3'].map((id, i) => ({
-  player_id: id, username: `p${i + 1}`, join_order: i + 1, score: 0, is_connected: true,
+  player_id: id, display_name: `p${i + 1}`, join_order: i + 1, score: 0, is_connected: true,
 }))
 
 function show(gameId: string, winners: string[], summary: Record<string, unknown> = {}) {

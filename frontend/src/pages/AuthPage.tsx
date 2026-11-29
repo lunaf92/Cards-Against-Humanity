@@ -4,11 +4,12 @@ import { Logo } from '../components/Logo'
 
 export default function AuthPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
-  const [username, setUsername] = useState('')
+  const [login, setLogin] = useState('')
+  const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const login = useAuthStore((s) => s.login)
+  const signIn = useAuthStore((s) => s.login)
   const register = useAuthStore((s) => s.register)
 
   async function onSubmit(e: FormEvent) {
@@ -16,8 +17,8 @@ export default function AuthPage() {
     setError(null)
     setBusy(true)
     try {
-      if (mode === 'login') await login(username.trim(), password)
-      else await register(username.trim(), password)
+      if (mode === 'login') await signIn(login.trim(), password)
+      else await register(login.trim(), displayName.trim(), password)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
     } finally {
@@ -31,16 +32,32 @@ export default function AuthPage() {
       <form className="panel stack" onSubmit={onSubmit}>
         <h1>{mode === 'login' ? 'Sign in' : 'Create an account'}</h1>
         <label className="field">
-          <span>{mode === 'login' ? 'Username or email' : 'Username'}</span>
+          <span>Email or username</span>
           <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
             autoComplete="username"
             autoCapitalize="none"
             minLength={3}
             required
           />
         </label>
+        {mode === 'register' && (
+          <>
+            <p className="hint">You sign in with this. Other players never see it.</p>
+            <label className="field">
+              <span>Display name</span>
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                autoComplete="nickname"
+                maxLength={24}
+                required
+              />
+            </label>
+            <p className="hint">The name other players see. You can change it later.</p>
+          </>
+        )}
         <label className="field">
           <span>Password</span>
           <input

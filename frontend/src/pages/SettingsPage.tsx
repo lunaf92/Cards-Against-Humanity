@@ -4,7 +4,7 @@ import { useAuthStore } from '../stores/authStore'
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong')
 
-// Account settings: the name other players see (also your login) and your password.
+// Account settings: the name other players see, and your password. The login itself never changes.
 export default function SettingsPage() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
@@ -23,7 +23,10 @@ export default function SettingsPage() {
         <span className="topbar-spacer" />
       </header>
 
-      <NameForm current={user?.username ?? ''} save={(username) => updateProfile({ username })} />
+      <NameForm current={user?.display_name ?? ''} save={(display_name) => updateProfile({ display_name })} />
+      <p className="hint center">
+        You sign in as <strong>{user?.email ?? user?.username}</strong>
+      </p>
       <PasswordForm save={(current_password, password) => updateProfile({ current_password, password })} />
 
       <button className="btn ghost" onClick={() => void logout()}>
@@ -45,7 +48,7 @@ function NameForm({ current, save }: { current: string; save: (name: string) => 
     setMessage(null)
     try {
       await save(trimmed)
-      setMessage({ ok: true, text: 'Name saved. Use it to sign in from now on.' })
+      setMessage({ ok: true, text: 'Name saved.' })
     } catch (err) {
       setMessage({ ok: false, text: errorText(err) })
     } finally {
@@ -56,23 +59,22 @@ function NameForm({ current, save }: { current: string; save: (name: string) => 
   return (
     <form className="panel stack" onSubmit={submit}>
       <label className="field">
-        <span>Your name</span>
+        <span>Display name</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          minLength={3}
-          maxLength={50}
-          autoComplete="username"
+          maxLength={24}
+          autoComplete="nickname"
           required
         />
       </label>
-      <p className="muted hint">Other players see this name. You also sign in with it.</p>
+      <p className="hint">The name other players see. It doesn't change how you sign in.</p>
       {message && (
         <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>
           {message.text}
         </p>
       )}
-      <button className="btn primary" disabled={busy || trimmed.length < 3 || trimmed === current}>
+      <button className="btn primary" disabled={busy || !trimmed || trimmed === current}>
         Save name
       </button>
     </form>

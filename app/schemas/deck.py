@@ -28,7 +28,7 @@ class DeckCard(BaseModel):
 
 class DeckMemberOut(BaseModel):
     user_id: UUID
-    username: str
+    display_name: str
 
 
 class DeckDetail(BaseModel):

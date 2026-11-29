@@ -54,10 +54,10 @@ function PlayerRow({
     <li className={player.is_connected ? 'player' : 'player offline'}>
       <ReactionBubble playerId={player.player_id} />
       <span className="avatar" aria-hidden>
-        {player.username.slice(0, 1).toUpperCase()}
+        {player.display_name.slice(0, 1).toUpperCase()}
       </span>
       <span className="player-name">
-        {player.username}
+        {player.display_name}
         {isMe && <span className="muted"> (you)</span>}
       </span>
       <span className="badges">

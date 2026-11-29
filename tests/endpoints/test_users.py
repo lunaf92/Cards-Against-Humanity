@@ -73,3 +73,14 @@ def test_patch_users_me_rename_to_taken_username(client):
         "/users/me", headers=_auth_headers(token), json={"username": "users_taken_a"}
     )
     assert response.status_code == status.HTTP_409_CONFLICT
+
+
+def test_patch_users_me_display_name(client):
+    """The display name changes; the login stays the same."""
+    token = _register_and_get_access_token(client, "users_dn_user")
+    response = client.patch(
+        "/users/me", headers=_auth_headers(token), json={"display_name": " Big   Fede "}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["display_name"] == "Big Fede"
+    assert response.json()["username"] == "users_dn_user"

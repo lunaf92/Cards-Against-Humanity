@@ -227,7 +227,7 @@ export const useRoomStore = create<RoomState>((set, get) => {
         case 'player.removed_timeout': {
           const gone = s.players.find((x) => x.player_id === p.player_id)
           set({ players: s.players.filter((x) => x.player_id !== p.player_id) })
-          if (gone) notify('info', `${gone.username} left the game.`)
+          if (gone) notify('info', `${gone.display_name} left the game.`)
           s.requestSync()
           return
         }

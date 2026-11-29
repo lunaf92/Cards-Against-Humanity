@@ -8,7 +8,7 @@ const ROOM = {
   matchmaking_fill_expires_at: null,
 }
 const players = ['u1', 'u2', 'u3'].map((id, i) => ({
-  player_id: id, username: `p${i + 1}`, join_order: i + 1, score: 0, is_connected: true,
+  player_id: id, display_name: `p${i + 1}`, join_order: i + 1, score: 0, is_connected: true,
 }))
 
 function ev(event: string, payload: unknown): WSEnvelope {

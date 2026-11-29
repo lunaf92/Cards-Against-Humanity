@@ -144,7 +144,7 @@ export default function DeckPage() {
                 <ul>
                   {deck.members.map((m) => (
                     <li key={m.user_id} className="member">
-                      <span>{m.user_id === meId ? 'You' : m.username}</span>
+                      <span>{m.user_id === meId ? 'You' : m.display_name}</span>
                       {(deck.is_owner || m.user_id === meId) && (
                         <button
                           className="btn ghost small"

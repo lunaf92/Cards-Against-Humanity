@@ -169,7 +169,7 @@ class DeckEditor:
         ).scalars().all()
         members = (
             await db.execute(
-                select(User.id, User.username)
+                select(User.id, User.display_name)
                 .join(DeckMember, DeckMember.user_id == User.id)
                 .where(DeckMember.deck_id == deck.id)
                 .order_by(DeckMember.created_at)
@@ -178,7 +178,7 @@ class DeckEditor:
         owner_name = None
         if deck.owner_id is not None:
             owner = await db.get(User, deck.owner_id)
-            owner_name = owner.username if owner else None
+            owner_name = owner.display_name if owner else None
         source_name = None
         if deck.copied_from_id is not None:
             source = await db.get(Deck, deck.copied_from_id)
@@ -191,7 +191,7 @@ class DeckEditor:
             "owner_name": owner_name,
             "share_code": deck.share_code if role is not None else None,
             "copied_from_name": source_name,
-            "members": [{"user_id": uid, "username": name} for uid, name in members],
+            "members": [{"user_id": uid, "display_name": name} for uid, name in members],
             "cards": [{"id": c.id, "type": c.type, "text": c.text, "pick": c.pick} for c in cards],
         }
 

@@ -191,3 +191,59 @@ def test_root_endpoint(client):
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert "message" in data
+
+def test_register_with_email_login_and_display_name(client):
+    """The app's form: one login field (an email here) plus a display name."""
+    response = client.post(
+        "/auth/register",
+        json={"login": " Fede@Example.com ", "display_name": "  Fede  ", "password": "securepass123"},
+    )
+    assert response.status_code == status.HTTP_201_CREATED
+    me = client.get(
+        "/users/me", headers={"Authorization": f"Bearer {response.json()['access_token']}"}
+    ).json()
+    assert me["display_name"] == "Fede"
+    assert me["email"].lower() == "fede@example.com"
+
+    login = client.post(
+        "/auth/login", json={"username_or_email": me["email"], "password": "securepass123"}
+    )
+    assert login.status_code == status.HTTP_200_OK
+
+
+def test_register_with_username_login_defaults_display_name(client):
+    """A plain login is the username; without a display name, it's used for that too."""
+    response = client.post("/auth/register", json={"login": "plainlogin", "password": "securepass123"})
+    assert response.status_code == status.HTTP_201_CREATED
+    me = client.get(
+        "/users/me", headers={"Authorization": f"Bearer {response.json()['access_token']}"}
+    ).json()
+    assert me["username"] == "plainlogin"
+    assert me["email"] is None
+    assert me["display_name"] == "plainlogin"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"login": "not-an@email", "password": "securepass123"},
+        {"login": "ab", "password": "securepass123"},
+        {"login": "okname", "display_name": "   ", "password": "securepass123"},
+        {"login": "okname", "display_name": "x" * 25, "password": "securepass123"},
+        {"password": "securepass123"},
+    ],
+)
+def test_register_rejects_bad_login_or_display_name(client, body):
+    assert client.post("/auth/register", json=body).status_code == 422
+
+
+def test_register_email_login_taken(client):
+    """An email login clashes with an account that already has that email."""
+    client.post(
+        "/auth/register",
+        json={"username": "hasemail", "email": "taken@example.com", "password": "securepass123"},
+    )
+    response = client.post(
+        "/auth/register", json={"login": "taken@example.com", "password": "securepass123"}
+    )
+    assert response.status_code == status.HTTP_409_CONFLICT

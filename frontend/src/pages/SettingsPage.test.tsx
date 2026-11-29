@@ -10,7 +10,9 @@ vi.mock('../api/endpoints', () => ({
   authApi: { updateMe: (patch: unknown) => updateMe(patch), me: vi.fn(), logout: vi.fn() },
 }))
 
-const user = { id: 'u1', username: 'me@example.com', email: null, created_at: '2026-11-29T00:00:00' }
+const user = {
+  id: 'u1', username: 'me@example.com', display_name: 'me', email: 'me@example.com', created_at: '2026-11-29T00:00:00',
+}
 
 describe('SettingsPage', () => {
   beforeEach(() => {
@@ -20,23 +22,24 @@ describe('SettingsPage', () => {
     render(<MemoryRouter><SettingsPage /></MemoryRouter>)
   })
 
-  it('renames the user and updates the signed-in name', async () => {
-    updateMe.mockResolvedValue({ ...user, username: 'Federico' })
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: '  Federico ' } })
+  it('changes the display name and shows the unchanged login', async () => {
+    expect(screen.getByText('me@example.com')).toBeTruthy()
+    updateMe.mockResolvedValue({ ...user, display_name: 'Federico' })
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: '  Federico ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
 
     expect(await screen.findByText(/Name saved/)).toBeTruthy()
-    expect(updateMe).toHaveBeenCalledWith({ username: 'Federico' })
-    expect(useAuthStore.getState().user?.username).toBe('Federico')
+    expect(updateMe).toHaveBeenCalledWith({ display_name: 'Federico' })
+    expect(useAuthStore.getState().user?.display_name).toBe('Federico')
   })
 
-  it("shows the server's reason when the name is taken", async () => {
-    updateMe.mockRejectedValue(new ApiError(409, 'Username already taken'))
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alessandro' } })
+  it("shows the server's reason when saving fails", async () => {
+    updateMe.mockRejectedValue(new ApiError(422, 'Display name can\'t be empty'))
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Alessandro' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Username already taken')
-    expect(useAuthStore.getState().user?.username).toBe('me@example.com')
+    expect((await screen.findByRole('alert')).textContent).toBe("Display name can't be empty")
+    expect(useAuthStore.getState().user?.display_name).toBe('me')
   })
 
   it('sends the current password with a new one', async () => {

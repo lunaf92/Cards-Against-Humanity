@@ -25,7 +25,9 @@ async def update_me(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update username, email, or password for the authenticated user."""
+    """Update display name, username, email, or password for the authenticated user."""
+    if payload.display_name is not None:
+        current_user.display_name = payload.display_name
     if payload.username is not None:
         payload.username = payload.username.strip()
     if payload.username and payload.username != current_user.username:

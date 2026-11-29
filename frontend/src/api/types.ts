@@ -12,13 +12,14 @@ export interface TokenPair {
 export interface User {
   id: string
   username: string
+  display_name: string
   email: string | null
   created_at: string
 }
 
 export interface Player {
   player_id: string
-  username: string
+  display_name: string
   join_order: number
   score: number
   is_connected: boolean
@@ -149,6 +150,6 @@ export interface DeckDetail extends RoomDeck {
   owner_name: string | null
   share_code: string | null
   copied_from_name: string | null
-  members: { user_id: string; username: string }[]
+  members: { user_id: string; display_name: string }[]
   cards: DeckCard[]
 }
