@@ -4,6 +4,7 @@ from datetime import datetime, UTC
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from app.models import User, TokenRevocation
+from app.models.user import default_display_name
 from app.core.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 
 
@@ -11,10 +12,13 @@ class AuthService:
     """Service for user authentication and token management."""
 
     @staticmethod
-    async def register_user(db: AsyncSession, username: str, email: str, password: str) -> User:
+    async def register_user(
+        db: AsyncSession, username: str, email: str, password: str, display_name: str | None = None
+    ) -> User:
         """Register a new user with hashed password."""
         user = User(
             username=username,
+            display_name=display_name or default_display_name(username),
             email=email if email else None,
             password_hash=hash_password(password),
         )

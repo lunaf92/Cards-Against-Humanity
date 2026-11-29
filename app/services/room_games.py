@@ -63,7 +63,7 @@ async def start_room_game(room_id: UUID, user_id: UUID) -> dict:
             for card in (await db.execute(select(Card).where(pool))).scalars()
         ]
         players = [
-            PlayerInfo(id=str(p["player_id"]), name=p["username"], seat=i) for i, p in enumerate(roster)
+            PlayerInfo(id=str(p["player_id"]), name=p["display_name"], seat=i) for i, p in enumerate(roster)
         ]
         config = {"winning_score": room.winning_score, "round_timer_seconds": room.round_timer_seconds}
         previous_status = room.status

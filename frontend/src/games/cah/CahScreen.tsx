@@ -95,7 +95,7 @@ export default function CahScreen({ meId }: { meId: string }) {
   }))
 
   let status: string
-  if (judging) status = isCzar ? 'Pick the funniest answer' : `${czar?.username ?? 'The judge'} is choosing…`
+  if (judging) status = isCzar ? 'Pick the funniest answer' : `${czar?.display_name ?? 'The judge'} is choosing…`
   else if (isCzar) status = `You're the judge. Waiting for answers (${game.submitted_count}/${game.required_count})`
   else if (hasSubmitted) status = `Played! Waiting for others (${game.submitted_count}/${game.required_count})`
   else status = pick > 1 ? `Choose ${pick} cards in order` : 'Tap a card to look, then play it'
@@ -306,7 +306,7 @@ export function RoundResultOverlay({
   onClose: () => void
 }) {
   const winner = players.find((p) => p.player_id === lastResult.winner_player_id)
-  const name = lastResult.winner_player_id === meId ? 'You' : (winner?.username ?? 'Someone who left')
+  const name = lastResult.winner_player_id === meId ? 'You' : (winner?.display_name ?? 'Someone who left')
   return (
     <div className="result" role="status" onClick={onClose}>
       <div className="result-body">

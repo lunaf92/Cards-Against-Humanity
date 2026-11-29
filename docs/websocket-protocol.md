@@ -182,7 +182,7 @@ Payload:
   "players": [
     {
       "player_id": "f5bf8580-a8b7-454f-8610-194ffd04f26d",
-      "username": "host",
+      "display_name": "Host",
       "join_order": 1,
       "score": 0,
       "is_connected": true
@@ -205,7 +205,7 @@ Payload:
 {
   "player": {
     "player_id": "f2a9ca2f-6be8-46b7-951b-20f0f07f830f",
-    "username": "player2",
+    "display_name": "Player 2",
     "join_order": 2,
     "score": 0,
     "is_connected": true

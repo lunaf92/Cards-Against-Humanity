@@ -212,7 +212,7 @@ class RoomService:
         return [
             {
                 "player_id": user.id,
-                "username": user.username,
+                "display_name": user.display_name,
                 "join_order": room_player.join_order,
                 "score": room_player.score,
                 "is_connected": room_player.is_connected,
@@ -239,7 +239,7 @@ class RoomService:
         room_player, user = row
         return {
             "player_id": user.id,
-            "username": user.username,
+            "display_name": user.display_name,
             "join_order": room_player.join_order,
             "score": room_player.score,
             "is_connected": room_player.is_connected,

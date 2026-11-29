@@ -7,6 +7,7 @@ import RoomPage from './pages/RoomPage'
 import DecksPage from './pages/DecksPage'
 import DeckPage from './pages/DeckPage'
 import JoinDeckPage from './pages/JoinDeckPage'
+import SettingsPage from './pages/SettingsPage'
 
 export default function App() {
   const status = useAuthStore((s) => s.status)
@@ -29,6 +30,7 @@ export default function App() {
       <Route path="/decks" element={<DecksPage />} />
       <Route path="/decks/join/:code" element={<JoinDeckPage />} />
       <Route path="/decks/:deckId" element={<DeckPage />} />
+      <Route path="/settings" element={<SettingsPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

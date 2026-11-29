@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { authApi } from '../api/endpoints'
+import { authApi, type ProfilePatch } from '../api/endpoints'
 import { tokenStorage } from '../api/tokenStorage'
 import type { User } from '../api/types'
 
@@ -8,8 +8,9 @@ interface AuthState {
   status: 'loading' | 'signed_out' | 'signed_in'
   init: () => Promise<void>
   login: (usernameOrEmail: string, password: string) => Promise<void>
-  register: (username: string, password: string) => Promise<void>
+  register: (login: string, displayName: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  updateProfile: (patch: ProfilePatch) => Promise<void>
 }
 
 export const useAuthStore = create<AuthState>((set) => {
@@ -41,9 +42,12 @@ export const useAuthStore = create<AuthState>((set) => {
       tokenStorage.set(await authApi.login(usernameOrEmail, password))
       await loadMe()
     },
-    async register(username, password) {
-      tokenStorage.set(await authApi.register(username, password))
+    async register(login, displayName, password) {
+      tokenStorage.set(await authApi.register(login, displayName, password))
       await loadMe()
+    },
+    async updateProfile(patch) {
+      set({ user: await authApi.updateMe(patch) })
     },
     async logout() {
       try {

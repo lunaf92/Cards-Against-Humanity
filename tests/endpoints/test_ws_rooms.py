@@ -157,7 +157,7 @@ def _get_player_id(sync_event: dict, username: str) -> str:
     return next(
         player["player_id"]
         for player in sync_event["payload"]["players"]
-        if player["username"] == username
+        if player["display_name"] == username
     )
 
 

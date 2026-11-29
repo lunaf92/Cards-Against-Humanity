@@ -39,7 +39,7 @@ def test_build_share_and_copy_a_deck(client):
     assert "Office" in {d["name"] for d in client.get("/decks", headers=friend).json()}
 
     detail = client.get(f"/decks/{deck_id}", headers=owner).json()
-    assert [m["username"] for m in detail["members"]] == ["deck_friend"]
+    assert [m["display_name"] for m in detail["members"]] == ["deck_friend"]
     assert (detail["black_count"], detail["white_count"]) == (1, 2)
 
     # Turning the link off stops new joins; the owner can still remove the friend.

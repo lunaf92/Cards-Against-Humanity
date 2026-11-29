@@ -106,10 +106,10 @@ export function AvatarRow({
           <li key={p.player_id} className={classes.join(' ')}>
             <ReactionBubble playerId={p.player_id} />
             <span className="seat-avatar" aria-hidden>
-              {p.username.slice(0, 1).toUpperCase()}
+              {p.display_name.slice(0, 1).toUpperCase()}
               <span className="seat-score">{p.score}</span>
             </span>
-            <span className="seat-name">{p.player_id === meId ? 'You' : p.username}</span>
+            <span className="seat-name">{p.player_id === meId ? 'You' : p.display_name}</span>
           </li>
         )
       })}

@@ -32,7 +32,9 @@ export default function HomePage() {
       <header className="topbar">
         <Logo small />
         <div className="topbar-user">
-          <span>{user?.username}</span>
+          <button className="btn ghost small" onClick={() => navigate('/settings')} title="Settings">
+            {user?.display_name} ⚙
+          </button>
           <button className="btn ghost small" onClick={() => void logout()}>
             Sign out
           </button>

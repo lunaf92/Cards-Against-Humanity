@@ -35,7 +35,7 @@ function resultTitle(result: GameResult, gameId: string | undefined, meId: strin
   const custom = gameModule(gameId)?.resultTitle?.(result, { meId, players })
   if (custom) return custom
   if (result.winners.includes(meId)) return result.winners.length > 1 ? 'Your side won! 🏆' : 'You won! 🏆'
-  const names = players.filter((p) => result.winners.includes(p.player_id)).map((p) => p.username)
+  const names = players.filter((p) => result.winners.includes(p.player_id)).map((p) => p.display_name)
   return names.length ? `${names.join(' & ')} win${names.length > 1 ? '' : 's'}!` : 'Game over'
 }
 

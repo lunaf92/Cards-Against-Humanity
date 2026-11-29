@@ -53,7 +53,7 @@ class RoomPlayerResponse(BaseModel):
     """Player entry in room details."""
 
     player_id: UUID
-    username: str
+    display_name: str  # the login (username/email) is never sent to other players
     join_order: int
     score: int
     is_connected: bool

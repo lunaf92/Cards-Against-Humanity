@@ -1,13 +1,21 @@
 import { api } from './http'
+
+export interface ProfilePatch {
+  display_name?: string
+  password?: string
+  current_password?: string
+}
 import type { DeckCard, DeckDetail, DeckSummary, QueueResponse, RoomConfig, RoomDetails, TokenPair, User } from './types'
 
 export const authApi = {
-  register: (username: string, password: string) =>
-    api<TokenPair>('/auth/register', { method: 'POST', body: { username, password }, auth: false }),
+  register: (login: string, display_name: string, password: string) =>
+    api<TokenPair>('/auth/register', { method: 'POST', body: { login, display_name, password }, auth: false }),
   login: (username_or_email: string, password: string) =>
     api<TokenPair>('/auth/login', { method: 'POST', body: { username_or_email, password }, auth: false }),
   logout: () => api<void>('/auth/logout', { method: 'POST' }),
   me: () => api<User>('/users/me'),
+  updateMe: (patch: ProfilePatch) =>
+    api<User>('/users/me', { method: 'PATCH', body: patch }),
 }
 
 export const roomsApi = {
