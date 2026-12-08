@@ -582,6 +582,36 @@ def test_ws_start_is_refused_with_too_few_players(client, test_db):
         assert sync["payload"]["game"] is None
 
 
+def test_ws_host_adds_and_removes_bots_and_everyone_hears(client):
+    """lobby.add_bot / lobby.remove_bot: host only, broadcast as player_joined / player_removed."""
+    host_token = _register_and_get_access_token(client, "ws_bot_host")
+    guest_token = _register_and_get_access_token(client, "ws_bot_guest")
+    room_id, room_code = _create_private_room_with_code(client, host_token)
+    _join_room(client, guest_token, room_code, "roompass")
+
+    with client.websocket_connect(f"/ws/rooms/{room_id}?token={host_token}") as host_socket:
+        _consume_bootstrap(host_socket)
+        host_socket.send_json({"event": "lobby.add_bot", "payload": {}})
+        joined = _next_event(host_socket, lambda e: e["event"] == "room.player_joined")
+        bot = joined["payload"]["player"]
+        assert bot["is_bot"] is True and bot["is_connected"] is True
+
+        host_socket.send_json({"event": "room.state_sync.request", "payload": {}})
+        sync = _next_event(host_socket, lambda e: e["event"] == "room.state_sync")
+        assert [p["is_bot"] for p in sync["payload"]["players"]] == [False, False, True]
+
+        host_socket.send_json({"event": "lobby.remove_bot", "payload": {"player_id": bot["player_id"]}})
+        removed = _next_event(host_socket, lambda e: e["event"] == "room.player_removed")
+        assert removed["payload"] == {"player_id": bot["player_id"], "reason": "bot_removed"}
+
+        # Checked while the host is still online, so the host role stays put.
+        with client.websocket_connect(f"/ws/rooms/{room_id}?token={guest_token}") as guest_socket:
+            _consume_bootstrap(guest_socket)
+            guest_socket.send_json({"event": "lobby.add_bot", "payload": {}})
+            error = _next_event(guest_socket, lambda e: e["event"] == "error")
+            assert error["payload"]["code"] == "NOT_HOST"
+
+
 def test_ws_game_commands_reject_when_game_not_started(client):
     """Game commands return GAME_NOT_ACTIVE while the room is still a lobby."""
     host_token = _register_and_get_access_token(client, "ws_game_not_started_host")

@@ -262,3 +262,84 @@ async def test_view_for_and_rematch(runtime, test_db):
     row = await _row(test_db, room_id)
     assert row.status == "active" and row.version == 1 and row.result is None
     runtime.scheduler.cancel_room(room_id)
+
+
+# --- bot seats ----------------------------------------------------------------
+
+
+def _bot_runtime(test_db):
+    return GameRuntime(
+        session_factory=test_db,
+        sender=RecordingSender(),
+        scheduler=TimerScheduler(),
+        rng_factory=lambda: random.Random(7),
+        bot_delay=(0.0, 0.0),
+    )
+
+
+async def _settle(runtime, room_id, rounds=20):
+    """Let pending bot turns run (they are zero-delay tasks)."""
+    for _ in range(rounds):
+        if not [n for n in runtime.scheduler.pending(room_id) if n.startswith("bot:")]:
+            return
+        await asyncio.sleep(0.01)
+
+
+async def test_bot_seat_moves_by_itself_and_gets_no_messages(test_db):
+    runtime = _bot_runtime(test_db)
+    room_id = uuid.uuid4()
+    human = PlayerInfo(id=str(uuid.uuid4()), name="Ann", seat=0)
+    bot = PlayerInfo(id=str(uuid.uuid4()), name="Botbert", seat=1, is_bot=True)
+    await runtime.start(room_id, "test_high_card", [human, bot], {"target": 5},
+                        _number_cards(range(1, 11)))
+    await _settle(runtime, room_id)
+
+    row = await _row(test_db, room_id)
+    assert row.players[1]["is_bot"] is True
+    assert list(row.state["played"]) == [bot.id]  # The bot played without being asked.
+    assert not [m for to, m in runtime.sender.messages if to == bot.id]
+
+    # Once the person plays, the round resolves and the bot plays the next one too.
+    await runtime.command(room_id, human.id, "play", {"value": row.state["hands"][human.id][0]})
+    await _settle(runtime, room_id)
+    row = await _row(test_db, room_id)
+    assert row.state["round"] == 2 and list(row.state["played"]) == [bot.id]
+    runtime.scheduler.cancel_room(room_id)
+
+
+async def test_game_without_bot_move_leaves_bot_seats_waiting(test_db):
+    runtime = _bot_runtime(test_db)
+    room_id = uuid.uuid4()
+
+    class NoBots(HighCard):
+        game_id = "test_no_bots"
+
+        def bot_move(self, view, player_id, rng):
+            return None
+
+    register(NoBots())
+    try:
+        players = [PlayerInfo(id=str(uuid.uuid4()), name="Ann", seat=0),
+                   PlayerInfo(id=str(uuid.uuid4()), name="Bot", seat=1, is_bot=True)]
+        await runtime.start(room_id, "test_no_bots", players)
+        assert runtime.scheduler.pending(room_id) == ["turn"]
+    finally:
+        runtime.scheduler.cancel_room(room_id)
+        unregister("test_no_bots")
+
+
+async def test_restore_wakes_bots_of_running_games(test_db):
+    runtime = _bot_runtime(test_db)
+    room_id = uuid.uuid4()
+    players = [PlayerInfo(id=str(uuid.uuid4()), name="Ann", seat=0),
+               PlayerInfo(id=str(uuid.uuid4()), name="Bot", seat=1, is_bot=True)]
+    runtime.bot_delay = (60.0, 60.0)
+    await runtime.start(room_id, "test_high_card", players)
+    runtime.scheduler.cancel_room(room_id)  # As if the server restarted.
+
+    fresh = _bot_runtime(test_db)
+    await fresh.restore_timers()
+    assert fresh.scheduler.pending(room_id) == [f"bot:{players[1].id}", "turn"]
+    await _settle(fresh, room_id)
+    assert list((await _row(test_db, room_id)).state["played"]) == [players[1].id]
+    fresh.scheduler.cancel_room(room_id)

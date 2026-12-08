@@ -98,4 +98,13 @@ describe('roomStore.applyEvent', () => {
     useRoomStore.getState().applyEvent(ev('error', { code: 'RATE_LIMITED', message: 'slow down' }))
     expect(useRoomStore.getState().notices.length).toBe(before)
   })
+
+  it('adds a bot on player_joined and drops it on player_removed', () => {
+    const apply = useRoomStore.getState().applyEvent
+    const bot = { player_id: 'b1', display_name: 'Botbert', join_order: 4, score: 0, is_connected: true, is_bot: true }
+    apply(ev('room.player_joined', { player: bot }))
+    expect(useRoomStore.getState().players.map((p) => p.player_id)).toEqual(['u1', 'u2', 'u3', 'b1'])
+    apply(ev('room.player_removed', { player_id: 'b1', reason: 'bot_removed' }))
+    expect(useRoomStore.getState().players.map((p) => p.player_id)).toEqual(['u1', 'u2', 'u3'])
+  })
 })

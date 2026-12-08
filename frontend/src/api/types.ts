@@ -23,6 +23,8 @@ export interface Player {
   join_order: number
   score: number
   is_connected: boolean
+  // A bot the host added; the server plays it.
+  is_bot?: boolean
 }
 
 export interface Room {

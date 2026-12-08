@@ -102,6 +102,7 @@ Goal: players can find each other and configure a game. Depends on Phase 4; can 
 4. Matchmaking screen — shows random-lobby countdown (server-authoritative), displays reset when new player joins, and cancel button calls DELETE /rooms/queue
 5. Lobby screen — live player list (WebSocket player_joined / player_left / host_changed); host sees "Start Game" button (enabled at ≥3 players); non-host sees waiting state
 6. My Cards screen — list custom cards (black/white tabs); add / edit / delete via REST API; character limit validation client-side
+7. Bots (added 2026-12) — in a private lobby the host taps "+ Add bot" to seat a server-played bot (funny names, "Bot" tag) and "×" to remove one; bots fill a table up to the game's minimum. See docs/framework.md "Bot seats".
 _Verify_: two simulators can enter the same private room and see each other's join event in real time against compose-hosted services.
 
 ## Phase 6 — Frontend — Gameplay

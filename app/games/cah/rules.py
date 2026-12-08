@@ -222,6 +222,25 @@ class CahRules(GameRules):
         self._resolve(state, str(submission_id), ctx, effects)
         return Outcome(state, effects)
 
+    # --- bot seats --------------------------------------------------------
+
+    def bot_move(self, view: dict[str, Any], player_id: str, rng) -> tuple[str, dict] | None:
+        """A bot plays random cards, and as judge picks a random winner. Uses only its own view."""
+        round_id = view.get("round_id")
+        if round_id is None:
+            return None
+        is_czar = view.get("czar_id") == player_id
+        if view.get("status") == "waiting" and not is_czar and not view.get("has_submitted"):
+            pick = (view.get("black_card") or {}).get("pick") or 1
+            hand = list(view.get("hand") or [])
+            if len(hand) < pick:
+                return None
+            return "submit_cards", {"round_id": round_id, "white_card_ids": rng.sample(hand, pick)}
+        if view.get("status") == "judging" and is_czar and view.get("submissions"):
+            choice = rng.choice(view["submissions"])
+            return "pick_winner", {"round_id": round_id, "submission_id": choice["submission_id"]}
+        return None
+
     # --- timers and departures ------------------------------------------
 
     def on_timer(self, state: State, name: str, ctx: TurnContext) -> Outcome:

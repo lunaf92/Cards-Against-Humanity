@@ -369,6 +369,21 @@ h2 {
   background: var(--ok);
   color: #04281a;
 }
+.badge.bot {
+  background: var(--bg-2);
+  color: inherit;
+  border: 1px solid var(--line);
+}
+.remove-bot {
+  flex: none;
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 4px 10px;
+}
+.add-bot {
+  width: 100%;
+  margin-top: 10px;
+}
 .badge.warn {
   background: var(--warn);
   color: #2b1600;

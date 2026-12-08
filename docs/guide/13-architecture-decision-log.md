@@ -185,3 +185,30 @@ Where this is encoded:
 
 - [../../app/models/room_player.py](../../app/models/room_player.py)
 - [../../app/services/rooms.py](../../app/services/rooms.py)
+
+## ADR-011: Bots Run Inside the Game Server
+
+Decision (2026-12, chosen by Federico):
+
+- bots are room members the server plays itself, not separate clients that log in
+- games opt in with `GameRules.bot_move(view, player_id, rng)`; the runtime asks
+  after every change and plays the move after a 2 to 4 s pause
+- bot accounts are shared `users` rows (`is_bot`), one per name, created on demand
+
+Why:
+
+- nothing extra to run or keep alive on the home server, no password to manage
+- bots can't drop out on a socket disconnect (the lobby disconnect gap) or take the host role
+- bots decide from their own `view`, so they can't cheat
+
+Tradeoffs:
+
+- pending bot moves are in-process tasks like game timers (single-process
+  deployment, see known risks §1); `restore_timers()` re-asks after a restart
+- bots play randomly; smarter bots would only change `bot_move`
+
+Where this is encoded:
+
+- [../../app/core/game/runtime.py](../../app/core/game/runtime.py) (`_wake_bots`, `_bot_turn`)
+- [../../app/services/bots.py](../../app/services/bots.py)
+- [../../app/games/cah/rules.py](../../app/games/cah/rules.py) (`bot_move`)

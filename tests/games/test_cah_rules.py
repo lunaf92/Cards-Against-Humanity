@@ -241,3 +241,32 @@ def test_white_deck_reshuffles_discards_when_it_runs_out():
         assert all(len(h) == 10 for h in state["hands"].values())
         in_hands = [c for h in state["hands"].values() for c in h]
         assert len(in_hands) == len(set(in_hands))
+
+
+def test_bot_plays_cards_from_its_own_hand_and_only_once():
+    out, ps = start(pick=1)
+    state = out.state
+    bot = "p1"  # p0 is the first czar.
+    command, payload = rules.bot_move(rules.view(state, bot), bot, random.Random(3))
+    assert command == "submit_cards" and payload["round_id"] == state["round"]["id"]
+    assert len(payload["white_card_ids"]) == 1 and payload["white_card_ids"][0] in state["hands"][bot]
+    state = rules.apply(state, bot, command, payload, turn(ps)).state
+    assert rules.bot_move(rules.view(state, bot), bot, random.Random(3)) is None
+    # The judge has nothing to do while answers come in.
+    assert rules.bot_move(rules.view(state, "p0"), "p0", random.Random(3)) is None
+
+
+def test_bot_plays_as_many_cards_as_the_black_card_asks():
+    out, _ = start(pick=2)
+    _, payload = rules.bot_move(rules.view(out.state, "p2"), "p2", random.Random(3))
+    assert len(set(payload["white_card_ids"])) == 2
+
+
+def test_bot_judge_picks_one_of_the_answers():
+    out, ps = start()
+    state = play_round(out.state, ps).state
+    command, payload = rules.bot_move(rules.view(state, "p0"), "p0", random.Random(3))
+    assert command == "pick_winner"
+    assert payload["submission_id"] in state["round"]["submission_ids"].values()
+    assert rules.bot_move(rules.view(state, "p1"), "p1", random.Random(3)) is None
+    rules.apply(state, "p0", command, payload, turn(ps))  # The rules accept it.

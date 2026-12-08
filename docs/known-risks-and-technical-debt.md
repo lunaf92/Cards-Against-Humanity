@@ -119,6 +119,11 @@ the room row in WebSocket game commands close the worst holes, but these remain:
   lobby while another player is connected, that player becomes host immediately
   (a page refresh is enough). A lone host now keeps the role. Deferring the
   transfer to the reconnect timeout would be friendlier.
+- **Bots are random and lobby-only.** The host adds or removes bots only
+  before the game starts; a bot stays until the game ends. Bots pick random
+  cards and random winners. Bot accounts are shared between rooms (one per
+  name), so `get_active_room_for_user` is meaningless for them; nothing calls it
+  for bots.
 - **No rematch.** A `finished` room cannot be restarted; players create a new
   room. Joining a finished room by code returns 409.
 - **Mid-game joins are half-supported.** A player joining an `in_progress`

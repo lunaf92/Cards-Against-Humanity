@@ -1,5 +1,5 @@
 """User model."""
-from sqlalchemy import Column, String, DateTime
+from sqlalchemy import Boolean, Column, String, DateTime, false
 from sqlalchemy.orm import relationship
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from datetime import datetime, UTC
@@ -32,6 +32,8 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=True, index=True)
     password_hash = Column(String(255), nullable=False)
     auth_provider = Column(String(50), nullable=True)
+    # A seat the server plays itself (see app/services/bots.py). Bots can't log in.
+    is_bot = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(
         DateTime,
         default=lambda: datetime.now(UTC).replace(tzinfo=None),

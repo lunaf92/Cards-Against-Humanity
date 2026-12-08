@@ -49,6 +49,8 @@ interface RoomState {
   sendReaction: (reactionId: string) => boolean
   disconnect: () => void
   startGame: () => void
+  addBot: () => void
+  removeBot: (playerId: string) => void
   sendCommand: (command: string, payload?: Record<string, unknown>) => void
   requestSync: () => void
   dismissNotice: (id: number) => void
@@ -87,6 +89,9 @@ function patchPlayer(players: Player[], id: string, patch: Partial<Player>): Pla
 const ERROR_TEXT: Record<string, string> = {
   NOT_HOST: 'Only the host can do that.',
   GAME_NOT_ACTIVE: 'The game is not running.',
+  ROOM_FULL: 'The room is full.',
+  NO_BOTS_LEFT: 'Every bot is already here.',
+  NOT_A_BOT: 'Only bots can be removed.',
 }
 
 export const useRoomStore = create<RoomState>((set, get) => {
@@ -115,6 +120,9 @@ export const useRoomStore = create<RoomState>((set, get) => {
     },
 
     startGame: () => void socket?.send('lobby.start_game'),
+    // Host-only lobby actions; the server answers with room.player_joined / room.player_removed.
+    addBot: () => void socket?.send('lobby.add_bot'),
+    removeBot: (playerId) => void socket?.send('lobby.remove_bot', { player_id: playerId }),
     // A move in the running game; the game's rules check it on the server.
     sendCommand: (command, payload = {}) => void socket?.send('game.command', { command, payload }),
     requestSync: () => void socket?.send('room.state_sync.request'),
@@ -224,6 +232,10 @@ export const useRoomStore = create<RoomState>((set, get) => {
           })
           return
         }
+        case 'room.player_removed':
+          // A bot taken out by the host (or after the last person left).
+          set({ players: s.players.filter((x) => x.player_id !== p.player_id) })
+          return
         case 'player.removed_timeout': {
           const gone = s.players.find((x) => x.player_id === p.player_id)
           set({ players: s.players.filter((x) => x.player_id !== p.player_id) })

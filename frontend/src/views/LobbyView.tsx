@@ -18,6 +18,8 @@ export default function LobbyView({ meId }: { meId: string }) {
   const room = useRoomStore((s) => s.room)!
   const players = useRoomStore((s) => s.players)
   const startGame = useRoomStore((s) => s.startGame)
+  const addBot = useRoomStore((s) => s.addBot)
+  const removeBot = useRoomStore((s) => s.removeBot)
   const countdownExpiresAt = useRoomStore((s) => s.countdownExpiresAt)
   const secondsLeft = useCountdown(countdownExpiresAt)
   const [copied, setCopied] = useState(false)
@@ -28,6 +30,9 @@ export default function LobbyView({ meId }: { meId: string }) {
   const lockedRandom = isRandom && room.status === 'in_progress'
   const enough = players.length >= MIN_PLAYERS
   const canStart = isHost && enough && (!isRandom || lockedRandom)
+  // Bots are for private rooms only, and only the host seats or removes them.
+  const canManageBots = isHost && !isRandom && room.status === 'lobby'
+  const full = players.length >= room.max_players
 
   // The host picks from every deck they can use; everyone else just sees the room's decks.
   const [usable, setUsable] = useState<DeckSummary[] | null>(null)
@@ -107,7 +112,17 @@ export default function LobbyView({ meId }: { meId: string }) {
             {players.length}/{room.max_players}
           </span>
         </h2>
-        <PlayerList players={players} hostId={room.host_id} meId={meId} />
+        <PlayerList
+          players={players}
+          hostId={room.host_id}
+          meId={meId}
+          onRemoveBot={canManageBots ? removeBot : undefined}
+        />
+        {canManageBots && (
+          <button className="btn secondary add-bot" disabled={full} onClick={addBot}>
+            {full ? 'Room is full' : '+ Add bot'}
+          </button>
+        )}
       </section>
 
       {!isRandom && (

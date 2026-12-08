@@ -104,6 +104,32 @@ Payload:
 On success every player receives `game.state` with their own view, followed by
 the game's `game.event`s (for CAH: `game.started`, `round.started`).
 
+### lobby.add_bot
+Purpose: host seats a server-played bot (see docs/framework.md, "Bot seats").
+
+Guards: requester is host; room is private and in `lobby`; room not full; a bot
+name is still free in this room.
+
+Payload:
+```json
+{}
+```
+
+On success everyone receives `room.player_joined` with the bot's player
+snapshot (`is_bot: true`). Errors: `NOT_HOST`, `STATE_CONFLICT`, `ROOM_FULL`,
+`NO_BOTS_LEFT`.
+
+### lobby.remove_bot
+Purpose: host takes a bot out of the lobby. People can't be removed this way.
+
+Payload:
+```json
+{ "player_id": "<the bot's player_id>" }
+```
+
+On success everyone receives `room.player_removed` with
+`reason: "bot_removed"`. Errors: `NOT_HOST`, `STATE_CONFLICT`, `NOT_A_BOT`.
+
 ### game.command
 Purpose: a move in the running game. The framework passes it to the game's
 rules, which accept or refuse it.
@@ -208,9 +234,21 @@ Payload:
     "display_name": "Player 2",
     "join_order": 2,
     "score": 0,
-    "is_connected": true
+    "is_connected": true,
+    "is_bot": false
   }
 }
+```
+
+Every player snapshot (here, in `room.state_sync` and in the REST room
+details) carries `is_bot`. Bots are always `is_connected: true`.
+
+#### room.player_removed
+A member left the room for good without a reconnect window: a bot the host
+removed (`reason: "bot_removed"`), or the room's bots after the last person was
+removed (`reason: "no_people_left"`).
+```json
+{ "player_id": "f2a9ca2f-6be8-46b7-951b-20f0f07f830f", "reason": "bot_removed" }
 ```
 
 #### room.player_left
@@ -456,6 +494,7 @@ Common protocol-level error codes:
 - `INVALID_CARD_SELECTION`
 - `DUPLICATE_SUBMISSION`
 - `STATE_CONFLICT`
+- `ROOM_FULL`, `NO_BOTS_LEFT`, `NOT_A_BOT` (bot commands)
 - `RATE_LIMITED`
 - `INTERNAL_ERROR`
 
@@ -488,6 +527,7 @@ Error handling notes:
 - Support commands:
   - `room.state_sync.request`
   - `lobby.start_game`
+  - `lobby.add_bot`, `lobby.remove_bot`
   - `game.command`
 
 ## Compatibility Notes

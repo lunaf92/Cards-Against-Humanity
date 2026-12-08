@@ -15,6 +15,11 @@ Messages sent to players (all wrapped in the usual WSEvent envelope):
 - ``game.event``: a Broadcast or Private effect, as {"type", "data"}.
 - ``game.over``: the result, once the game ends.
 - ``error``: a refused move, only to the player who made it.
+
+Bot seats (``PlayerInfo.is_bot``) have no socket. After every change the
+runtime asks the rules for each bot's move (``GameRules.bot_move``) and plays
+it after a short, human-looking pause, through the same locked path as a
+player's move.
 """
 from __future__ import annotations
 
@@ -90,8 +95,16 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+BOT_TASK_PREFIX = "bot:"
+# Seconds a bot "thinks" before it moves: long enough to feel human, short enough not to drag.
+DEFAULT_BOT_DELAY = (2.0, 4.0)
+
+
 def _players(row: GameState) -> list[PlayerInfo]:
-    return [PlayerInfo(id=p["id"], name=p["name"], seat=p["seat"]) for p in row.players]
+    return [
+        PlayerInfo(id=p["id"], name=p["name"], seat=p["seat"], is_bot=bool(p.get("is_bot")))
+        for p in row.players
+    ]
 
 
 class GameRuntime:
@@ -103,12 +116,14 @@ class GameRuntime:
         scheduler: TimerScheduler | None = None,
         rng_factory: Callable[[], random.Random] = random.Random,
         clock: Callable[[], datetime] = _utcnow,
+        bot_delay: tuple[float, float] = DEFAULT_BOT_DELAY,
     ) -> None:
         self._session_factory = session_factory
         self.sender: Sender = sender or WebSocketSender()
         self.scheduler = scheduler or TimerScheduler()
         self._rng_factory = rng_factory
         self._clock = clock
+        self.bot_delay = bot_delay
         # Called after commit when a game ends: async fn(room_id, result).
         self.on_game_over: list[Callable[[UUID, dict], Awaitable[None]]] = []
 
@@ -166,7 +181,9 @@ class GameRuntime:
             row.game_id = game_id
             row.status = "active"
             row.version = 0
-            row.players = [{"id": p.id, "name": p.name, "seat": p.seat} for p in players]
+            row.players = [
+                {"id": p.id, "name": p.name, "seat": p.seat, "is_bot": p.is_bot} for p in players
+            ]
             row.timers = {}
             row.result = None
             row.state = {}
@@ -238,9 +255,13 @@ class GameRuntime:
         return self._state_payload(get_rules(snapshot["game_id"]), snapshot, player_id)
 
     async def restore_timers(self) -> int:
-        """Re-arm timers of active games with the time they had left. Call on startup."""
+        """Re-arm timers of active games with the time they had left, and wake their bots.
+
+        Call on startup. Bot moves are not saved, so they are simply asked for again.
+        """
         now = self._clock()
         restored = 0
+        snapshots = []
         async with self._session() as db:
             rows = (await db.execute(select(GameState).where(GameState.status == "active"))).scalars()
             for row in rows:
@@ -249,6 +270,9 @@ class GameRuntime:
                     delay = (deadline - now).total_seconds()
                     self.scheduler.schedule(row.room_id, name, timer["token"], delay, self._fire)
                     restored += 1
+                snapshots.append(self._snapshot(row))
+        for snapshot in snapshots:
+            self._wake_bots(get_rules(snapshot["game_id"]), snapshot)
         return restored
 
     # --- internals --------------------------------------------------------
@@ -265,6 +289,43 @@ class GameRuntime:
             await self._run(room_id, step, None)
         except RuleError:
             pass
+
+    def _wake_bots(self, rules: GameRules, snapshot: dict) -> None:
+        """Schedule a turn for every bot seat that has a move to make right now."""
+        if snapshot["status"] != "active":
+            return
+        room_id = snapshot["room_id"]
+        rng = self._rng_factory()
+        for player in snapshot["players"]:
+            if not player.get("is_bot"):
+                continue
+            name = BOT_TASK_PREFIX + player["id"]
+            if name in self.scheduler.pending(room_id):
+                continue  # Already thinking; the move is worked out again when it fires.
+            view = rules.view(copy.deepcopy(snapshot["state"]), player["id"])
+            if rules.bot_move(view, player["id"], rng) is None:
+                continue
+            delay = rng.uniform(*self.bot_delay)
+            self.scheduler.schedule(room_id, name, "", delay, self._bot_turn)
+
+    async def _bot_turn(self, room_id: UUID, name: str, _token: str) -> None:
+        """A bot's pause is over: pick its move from the current state and play it."""
+        player_id = name[len(BOT_TASK_PREFIX):]
+
+        def step(rules: GameRules, row: GameState, ctx: TurnContext) -> Outcome | None:
+            if player_id not in {p["id"] for p in row.players if p.get("is_bot")}:
+                return None
+            view = rules.view(copy.deepcopy(row.state), player_id)
+            move = rules.bot_move(view, player_id, ctx.rng)
+            if move is None:
+                return None  # Nothing to do any more (the round moved on while it waited).
+            command, payload = move
+            return rules.apply(copy.deepcopy(row.state), player_id, command, dict(payload), ctx)
+
+        try:
+            await self._run(room_id, step, None)
+        except RuleError as exc:
+            logger.warning("bot %s move refused in room %s: %s", player_id, room_id, exc.code)
 
     @staticmethod
     async def _lock(db: AsyncSession, room_id: UUID) -> GameState | None:
@@ -380,7 +441,11 @@ class GameRuntime:
 
         if not pending.changed:
             return
+        self._wake_bots(rules, snapshot)
+        bots = {p["id"] for p in snapshot["players"] if p.get("is_bot")}
         for player in snapshot["players"]:
+            if player["id"] in bots:
+                continue  # No socket to send to.
             payload = self._state_payload(rules, snapshot, player["id"])
             await self.sender.send(
                 room_id, player["id"], self._envelope(room_id, "game.state", payload, correlation_id)
@@ -390,6 +455,8 @@ class GameRuntime:
                 room_id, "game.event", {"type": effect.event, "data": effect.payload}, correlation_id
             )
             if isinstance(effect, Private):
+                if effect.player_id in bots:
+                    continue
                 await self.sender.send(room_id, effect.player_id, message)
             else:
                 await self.sender.broadcast(room_id, message)

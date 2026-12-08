@@ -247,3 +247,11 @@ def test_register_email_login_taken(client):
         "/auth/register", json={"login": "taken@example.com", "password": "securepass123"}
     )
     assert response.status_code == status.HTTP_409_CONFLICT
+
+
+def test_register_refuses_reserved_bot_usernames(client):
+    """Bot accounts use the __bot__ prefix; people can't register one."""
+    for payload in ({"username": "__bot__botbert", "password": "securepass123"},
+                    {"login": "__BOT__gary", "password": "securepass123"}):
+        response = client.post("/auth/register", json=payload)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
