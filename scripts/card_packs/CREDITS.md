@@ -17,16 +17,6 @@ than 3 answers or longer than 500 characters are left out.
   Chris Hallberg and contributors, under the same license. The license text is in
   `LICENSE-CC-BY-NC-SA-4.0` next to this file.
 
-## German (`de/`)
-
-The files in `de/` are an unmodified snapshot of the `dist/` folder of
-[BixelPitch/cah-cards](https://github.com/BixelPitch/cah-cards), commit
-`26b21b5b12b8d3270cf4952869e1bc3df1e6c955` (2021-10-19).
-
-- Card texts originate from Cards Against Humanity, under Creative Commons BY-NC-SA 2.0.
-- The collection and the German translation are by BixelPitch and contributors, also under
-  CC BY-NC-SA 2.0. The full license text is in `LICENSE` next to this file.
-
 ## What that means for this project
 
 - **Attribution:** keep this file with the cards.

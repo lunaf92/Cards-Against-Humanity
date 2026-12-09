@@ -93,8 +93,9 @@ async def test_reseed_moves_cards_and_drops_ones_the_pack_lost(test_db):
     async with test_db() as session:
         old_base = Deck(slug="base-game", name="Base Game", owner_id=None, is_public=True)
         old_pack = Deck(slug="the-old-pack", name="Old Pack", owner_id=None, is_public=True)
+        german = Deck(slug="grundspiel", name="Grundspiel", language="de", owner_id=None, is_public=True)
         mine = Deck(slug=None, name="Mine", owner_id=None, is_public=False)
-        session.add_all([old_base, old_pack, mine])
+        session.add_all([old_base, old_pack, german, mine])
         await session.flush()
         session.add_all(
             [
@@ -120,7 +121,7 @@ async def test_reseed_moves_cards_and_drops_ones_the_pack_lost(test_db):
     assert texts["Being on fire."] == deck.id
     assert "An old wording nobody has." not in texts
     assert texts["Something no pack has."] is None
-    assert removed == ["Old Pack"]
+    assert sorted(removed) == ["Grundspiel", "Old Pack"]
     assert slugs == {"base-game", None}
 
 

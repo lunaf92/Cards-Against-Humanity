@@ -220,7 +220,7 @@ Decision (2026-12, chosen by Federico):
 - the English built-in packs are the 71 official packs of
   [json-against-humanity](https://github.com/crhallberg/json-against-humanity)
   (`cah-all-compact.json`, packs with `official: true`); the 134 fan packs are skipped
-- they replace the earlier 10-pack BixelPitch snapshot; the German pack stays
+- they replace the earlier BixelPitch snapshot, including its German pack
 - a card that appears in several packs is kept only in the first one, in the order
   Base Set, First to Sixth Expansion, Red/Blue/Green/Absurd box, the rest; "same card"
   ignores case, punctuation and spacing

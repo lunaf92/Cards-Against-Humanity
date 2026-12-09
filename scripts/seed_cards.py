@@ -7,7 +7,7 @@ database with the files:
 - a card whose (type, text, language) already exists is not inserted again;
   it is moved to its pack's deck if it sits in another built-in deck or none;
 - built-in cards left in a seeded deck that its file no longer lists are deleted;
-- built-in decks of the language whose pack file is gone are deleted with their
+- built-in decks whose pack file is gone (any language) are deleted with their
   cards (rooms that picked them fall back to the defaults).
 
 Past rounds keep their score and lose only the link to a deleted prompt, and
@@ -183,13 +183,13 @@ async def insert_cards(session: AsyncSession, cards: list[SeedCard]) -> tuple[in
     return added["black"], added["white"], sum(len(ids) for ids in to_tag.values())
 
 
-async def prune_decks(session: AsyncSession, language: str = DEFAULT_LANGUAGE) -> list[str]:
-    """Delete built-in decks of this language whose pack file is gone, with their cards. Returns their names."""
-    files = available_packs(language)
-    result = await session.execute(
-        select(Deck).where(Deck.owner_id.is_(None), Deck.language == language, Deck.slug.is_not(None))
-    )
-    gone = [deck for deck in result.scalars() if deck.slug not in files]
+async def prune_decks(session: AsyncSession) -> list[str]:
+    """Delete built-in decks whose pack file is gone (e.g. the dropped German pack), with their cards.
+
+    Returns their names.
+    """
+    result = await session.execute(select(Deck).where(Deck.owner_id.is_(None), Deck.slug.is_not(None)))
+    gone = [deck for deck in result.scalars() if deck.slug not in available_packs(deck.language or DEFAULT_LANGUAGE)]
     for deck in gone:
         await session.execute(delete(Card).where(Card.deck_id == deck.id, Card.is_default.is_(True)))
         await session.delete(deck)
@@ -216,7 +216,7 @@ async def seed_cards(pack_spec: str | None = None, language: str = DEFAULT_LANGU
     try:
         async with session_factory() as session:
             black, white, tagged = await insert_cards(session, cards)
-            removed = await prune_decks(session, language) if pack_spec in (None, "all") else []
+            removed = await prune_decks(session) if pack_spec in (None, "all") else []
             untagged = await count_untagged(session)
     finally:
         await engine.dispose()
