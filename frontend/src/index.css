@@ -1062,7 +1062,24 @@ h2 {
 .deck-row input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
 .deck-name { display: flex; flex-direction: column; }
 .deck-counts { font-size: 0.8rem; }
-.deck-group:disabled .deck-row { cursor: default; }
+.deck-row.locked { cursor: default; }
+.deck-search {
+  width: 100%; padding: 10px 12px; border-radius: 10px; font: inherit;
+  border: 1px solid var(--line); background: transparent; color: inherit;
+}
+.deck-group-head { display: flex; align-items: center; gap: 12px; padding: 0 4px; min-height: 44px; }
+.deck-group-head input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.deck-group-toggle {
+  flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.deck-group-title { flex: 1; font-weight: 700; }
+.deck-group > .deck-row { padding-left: 20px; }
+.packs-group { display: flex; flex-direction: column; gap: 10px; }
+.packs-group-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
 
 /* My decks */
 .topbar-spacer { width: 72px; }

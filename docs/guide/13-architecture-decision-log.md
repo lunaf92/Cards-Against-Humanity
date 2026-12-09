@@ -212,3 +212,39 @@ Where this is encoded:
 - [../../app/core/game/runtime.py](../../app/core/game/runtime.py) (`_wake_bots`, `_bot_turn`)
 - [../../app/services/bots.py](../../app/services/bots.py)
 - [../../app/games/cah/rules.py](../../app/games/cah/rules.py) (`bot_move`)
+
+## ADR-012: Official Packs From json-against-humanity, Grouped by Category
+
+Decision (2026-12, chosen by Federico):
+
+- the English built-in packs are the 71 official packs of
+  [json-against-humanity](https://github.com/crhallberg/json-against-humanity)
+  (`cah-all-compact.json`, packs with `official: true`); the 134 fan packs are skipped
+- they replace the earlier 10-pack BixelPitch snapshot; the German pack stays
+- a card that appears in several packs is kept only in the first one, in the order
+  Base Set, First to Sixth Expansion, Red/Blue/Green/Absurd box, the rest; "same card"
+  ignores case, punctuation and spacing
+- each pack has a category; the deck picker and the Packs page fold packs by category
+  with a search box, and only the `core` category is on by default in new rooms
+
+Why:
+
+- one consistent source: about 1,540 of our 1,840 old English cards were in it with
+  small wording differences, so keeping both would deal near-duplicates
+- a card belongs to one deck (`cards.deck_id`), so overlap had to be resolved somewhere;
+  the reprint boxes keep only the cards the expansions lack
+- 71 packs in a flat list are hard to scan on a phone
+
+Tradeoffs:
+
+- box decks don't hold their full printed contents (Box Expansion has no black cards left)
+- reseeding deletes the old English cards and the decks no longer bundled; rooms that
+  picked a removed deck fall back to the defaults, past rounds lose their prompt link
+- prompts asking for more than 3 answers and one 910-character prompt are skipped
+
+Where this is encoded:
+
+- `scripts/import_official_packs.py` (conversion, dedupe, categories, display order)
+- `scripts/seed_cards.py` (sync), `app/services/decks.py` (`DEFAULT_CATEGORY`)
+- migration `011` (`decks.category`, `decks.sort_order`)
+- `frontend/src/components/deckGroups.ts`, `DeckPicker.tsx`, `pages/PacksPage.tsx`

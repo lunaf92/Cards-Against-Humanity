@@ -66,6 +66,8 @@ export interface DeckSummary extends RoomDeck {
   is_owner: boolean
   // In the selection a room gets when nobody picks.
   is_default: boolean
+  // Built-in packs: "core", "themed", "holiday", "politics", "promo", "regional" or "family".
+  category?: string | null
 }
 
 export interface QueueResponse {

@@ -147,6 +147,11 @@ the room row in WebSocket game commands close the worst holes, but these remain:
 - **`created_at` columns store naive UTC datetimes** (`.replace(tzinfo=None)`
   everywhere). Works, but switching to `DateTime(timezone=True)` would remove a
   whole class of confusion.
+- **Built-in pack categories live in the pack files.** `scripts/import_official_packs.py`
+  assigns them; a pack file with no `category` (the German pack) shows under "Other
+  packs" and is never a room default. Refreshing the English packs means rerunning the
+  importer on a newer `cah-all-compact.json`, then the seeder; cards that move between
+  packs upstream move decks here too.
 
 ## 6. Operations / deployment
 

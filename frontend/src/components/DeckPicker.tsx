@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DeckSummary } from '../api/types'
+import { OPEN_AT_FIRST, groupDecks, matchesQuery, type DeckGroup } from './deckGroups'
 
 const HAND_SIZE = 10
 
@@ -12,21 +13,33 @@ interface Props {
   disabled?: boolean
 }
 
-// Collapsible list of deck checkboxes with card counts and a "big enough?" check.
+// Collapsible deck chooser: a search box, then folding groups of packs with a tick box per group.
 export function DeckPicker({ decks, selected, onChange, players, disabled }: Props) {
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [openGroups, setOpenGroups] = useState<string[]>(OPEN_AT_FIRST)
   const chosen = decks.filter((d) => selected.includes(d.id))
   const black = chosen.reduce((n, d) => n + d.black_count, 0)
   const white = chosen.reduce((n, d) => n + d.white_count, 0)
   const needWhite = Math.max(3, players) * HAND_SIZE
   const tooSmall = black < 1 || white < needWhite
 
-  const toggle = (id: string) => {
-    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]
+  // Never leave the room with no decks at all.
+  const apply = (next: string[]) => {
     if (next.length > 0) onChange(next)
   }
-  const builtin = decks.filter((d) => d.is_builtin)
-  const own = decks.filter((d) => !d.is_builtin)
+  const toggle = (id: string) =>
+    apply(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
+  // Tick every shown deck of a group, or untick them all when all are ticked.
+  const toggleGroup = (ids: string[]) => {
+    const all = ids.every((id) => selected.includes(id))
+    apply(all ? selected.filter((id) => !ids.includes(id)) : [...new Set([...selected, ...ids])])
+  }
+  const flip = (key: string) =>
+    setOpenGroups((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]))
+
+  const searching = query.trim() !== ''
+  const groups = groupDecks(decks.filter((d) => matchesQuery(d, query)))
   const summary =
     chosen.length === 0
       ? 'No decks'
@@ -47,12 +60,20 @@ export function DeckPicker({ decks, selected, onChange, players, disabled }: Pro
         <span className="muted">{open ? '▴' : '▾'}</span>
       </button>
       <p className={tooSmall ? 'hint error' : 'hint'}>
-        {black} black · {white} white cards
+        {chosen.length} {chosen.length === 1 ? 'deck' : 'decks'} · {black} black · {white} white cards
         {tooSmall && ` · need at least 1 black and ${needWhite} white`}
       </p>
       {open && (
         <div className="deck-list">
-          {!disabled && (
+          <input
+            type="search"
+            className="deck-search"
+            placeholder="Find a pack"
+            aria-label="Find a pack"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {!disabled && !searching && (
             <div className="row">
               <button type="button" className="btn ghost small" onClick={() => onChange(decks.map((d) => d.id))}>
                 All
@@ -60,49 +81,92 @@ export function DeckPicker({ decks, selected, onChange, players, disabled }: Pro
               <button
                 type="button"
                 className="btn ghost small"
-                onClick={() => onChange(decks.filter((d) => d.is_default).map((d) => d.id))}
+                onClick={() => apply(decks.filter((d) => d.is_default).map((d) => d.id))}
               >
                 Default
               </button>
             </div>
           )}
-          <DeckGroup title="Built-in" decks={builtin} selected={selected} toggle={toggle} disabled={disabled} />
-          {own.length > 0 && (
-            <DeckGroup title="Your decks" decks={own} selected={selected} toggle={toggle} disabled={disabled} />
-          )}
+          {groups.length === 0 && <p className="muted">No pack matches “{query.trim()}”.</p>}
+          {groups.map((g) => (
+            <PickerGroup
+              key={g.key}
+              group={g}
+              expanded={searching || openGroups.includes(g.key)}
+              onFlip={() => flip(g.key)}
+              selected={selected}
+              toggle={toggle}
+              toggleGroup={toggleGroup}
+              disabled={disabled}
+            />
+          ))}
         </div>
       )}
     </div>
   )
 }
 
-function DeckGroup({
-  title,
-  decks,
+function PickerGroup({
+  group,
+  expanded,
+  onFlip,
   selected,
   toggle,
+  toggleGroup,
   disabled,
 }: {
-  title: string
-  decks: DeckSummary[]
+  group: DeckGroup
+  expanded: boolean
+  onFlip: () => void
   selected: string[]
   toggle: (id: string) => void
+  toggleGroup: (ids: string[]) => void
   disabled?: boolean
 }) {
+  const ids = group.decks.map((d) => d.id)
+  const ticked = ids.filter((id) => selected.includes(id)).length
+  const box = useRef<HTMLInputElement>(null)
+  // A partly chosen group shows the "some" state on its tick box.
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = ticked > 0 && ticked < ids.length
+  }, [ticked, ids.length])
+
   return (
-    <fieldset className="deck-group" disabled={disabled}>
-      <legend className="muted">{title}</legend>
-      {decks.map((d) => (
-        <label key={d.id} className="deck-row">
-          <input type="checkbox" checked={selected.includes(d.id)} onChange={() => toggle(d.id)} />
-          <span className="deck-name">
-            {d.name}
-            <span className="deck-counts muted">
-              {d.black_count} black · {d.white_count} white
-            </span>
+    <section className="deck-group">
+      <div className="deck-group-head">
+        <input
+          ref={box}
+          type="checkbox"
+          checked={ticked === ids.length}
+          onChange={() => toggleGroup(ids)}
+          disabled={disabled}
+          aria-label={`All of ${group.label}`}
+        />
+        <button type="button" className="deck-group-toggle" onClick={onFlip} aria-expanded={expanded}>
+          <span className="deck-group-title">{group.label}</span>
+          <span className="muted deck-counts">
+            {ticked} of {ids.length}
           </span>
-        </label>
-      ))}
-    </fieldset>
+          <span className="muted">{expanded ? '▴' : '▾'}</span>
+        </button>
+      </div>
+      {expanded &&
+        group.decks.map((d) => (
+          <label key={d.id} className={disabled ? 'deck-row locked' : 'deck-row'}>
+            <input
+              type="checkbox"
+              checked={selected.includes(d.id)}
+              onChange={() => toggle(d.id)}
+              disabled={disabled}
+            />
+            <span className="deck-name">
+              {d.name}
+              <span className="deck-counts muted">
+                {d.black_count} black · {d.white_count} white
+              </span>
+            </span>
+          </label>
+        ))}
+    </section>
   )
 }

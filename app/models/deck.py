@@ -2,7 +2,7 @@
 from datetime import datetime, UTC
 import uuid
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship
 
@@ -29,6 +29,9 @@ class Deck(Base):
     language = Column(String(10), default="en", nullable=False)
     owner_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     is_public = Column(Boolean, default=False, nullable=False)
+    # Built-in packs only: picker group ("core", "themed", ...) and position in the pack list.
+    category = Column(String(16), nullable=True)
+    sort_order = Column(Integer, nullable=True)
     # Opening the share link with this code makes the visitor a co-editor.
     share_code = Column(String(12), unique=True, nullable=True)
     copied_from_id = Column(PG_UUID(as_uuid=True), ForeignKey("decks.id", ondelete="SET NULL"), nullable=True)

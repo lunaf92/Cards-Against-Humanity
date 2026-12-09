@@ -1,0 +1,12 @@
+{
+  "name": "PAX East 2013 Promo Pack A",
+  "source_name": "PAX East 2013 Promo Pack A",
+  "category": "promo",
+  "order": 40,
+  "language": "en",
+  "black_cards": [
+    "I have an idea even better than Kickstarter, and it's called ___starter.",
+    "You have been waylaid by ___ and must defend yourself."
+  ],
+  "white_cards": []
+}

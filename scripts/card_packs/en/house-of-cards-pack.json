@@ -1,0 +1,33 @@
+{
+  "name": "House of Cards Pack",
+  "source_name": "House of Cards Pack",
+  "category": "themed",
+  "order": 32,
+  "language": "en",
+  "black_cards": [
+    "A wise man said, \"Everything is about sex. Except sex. Sex is about ___.\"",
+    "Because you enjoyed ___, we thought you'd like ___.",
+    "Cancel all my meetings. We've got a situation with ___ that requires my immediate attention.",
+    "Corruption. Betrayal. ___. Coming soon to Netflix, \"House of ___.\"",
+    "I can't believe Netflix is using ___ to promote House of Cards.",
+    "I'm not going to lie. I despise ___. There, I said it.",
+    "If you need him to, Remy Danton can pull some strings and get you ___, but it'll cost you.",
+    "Our relationship is strictly professional. Let's not complicate things with ___.",
+    "We're not like other news organizations. Here at Slugline, we welcome ___ in the office."
+  ],
+  "white_cards": [
+    "A childless marriage.",
+    "A homoerotic subplot.",
+    "A mucous plug.",
+    "An origami swan that's some kind of symbol?",
+    "Carbon monoxide poisoning.",
+    "Discharging a firearm in a residential area.",
+    "Forcing a handjob on a dying man.",
+    "Getting eaten out while on the phone with Dad.",
+    "Making it look like a suicide.",
+    "My constituents.",
+    "Ribs so good they transcend race and class.",
+    "Strangling a dog to make a point to the audience.",
+    "The sensitive European photographer who's fucking my wife."
+  ]
+}

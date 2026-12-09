@@ -15,6 +15,9 @@ class DeckSummary(BaseModel):
     is_owner: bool
     # Part of the selection a room gets when the host picks nothing.
     is_default: bool
+    # Built-in packs: picker group ("core", "themed", "holiday", "politics", "promo",
+    # "regional", "family"); null for user decks and packs without one.
+    category: str | None = None
     black_count: int
     white_count: int
 
