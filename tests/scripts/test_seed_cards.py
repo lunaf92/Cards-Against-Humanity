@@ -4,12 +4,13 @@ import json
 from sqlalchemy import func, select
 
 from app.models import Card, Deck
-from scripts.import_official_packs import build_packs
+from scripts.import_official_packs import build_fan_packs, build_packs, fan_category
 from scripts.seed_cards import (
     available_packs,
     black_card,
     insert_cards,
     load_cards,
+    load_fan_packs,
     pick_for,
     prune_decks,
     read_pack,
@@ -152,3 +153,41 @@ def test_importer_dedupes_in_pack_order_and_skips_fan_packs():
     # The pick-4 prompt is dropped; the reworded duplicate stays in Base Set.
     assert red["black_cards"] == [] and red["white_cards"] == ["A new card. Two lines."]
     json.dumps(packs)
+
+
+def _fan_source():
+    return _source(
+        packs=[
+            {"name": "CAH Base Set", "official": True, "black": [0], "white": [0]},
+            {"name": "Evil Party Game", "official": False, "black": [0, 1], "white": [0, 1]},
+            {"name": "Disgruntled Decks: Navy Edition", "official": False, "black": [], "white": [2]},
+        ],
+        black=[{"text": "Why _?", "pick": 1}, {"text": "Fan prompt _.", "pick": 1}],
+        white=["Being on fire.", "A fan answer.", "Swabbing the deck."],
+    )
+
+
+def test_fan_packs_skip_official_cards_and_get_fan_categories():
+    packs = dict(build_fan_packs(_fan_source()))
+    assert set(packs) == {"fan-evil-party-game", "fan-disgruntled-decks-navy-edition"}
+    party = packs["fan-evil-party-game"]
+    assert party["black_cards"] == ["Fan prompt ___."] and party["white_cards"] == ["A fan answer."]
+    assert party["category"] == "fan-party" and party["order"] >= 1000
+    assert packs["fan-disgruntled-decks-navy-edition"]["category"] == "fan-military"
+    assert fan_category("Humanity Hates Trump: Base Set") == "fan-politics"
+    assert fan_category("Crabs Adjust Humidity: Volume 1") == "fan-series"
+
+
+async def test_fan_decks_survive_plain_reseeds(test_db, tmp_path):
+    source = tmp_path / "all.json"
+    source.write_text(json.dumps(_fan_source()), encoding="utf-8")
+    fan = load_fan_packs(str(source))
+    async with test_db() as session:
+        session.add(Deck(slug="fan-gone-game", name="Gone Game", owner_id=None, is_public=True))
+        await session.flush()
+        await insert_cards(session, load_cards(list(fan), extra=fan), fan)
+        assert await prune_decks(session) == []
+        assert await prune_decks(session, set(fan)) == ["Gone Game"]
+        decks = {d.slug: d for d in (await session.execute(select(Deck))).scalars()}
+    assert set(decks) == set(fan)
+    assert decks["fan-evil-party-game"].category == "fan-party"

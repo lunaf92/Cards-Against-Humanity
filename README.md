@@ -59,6 +59,9 @@ docs/                  # Plans, protocol specs, developer guide
 - Packs are grouped (Core game, Themed, Holidays, Politics, Promos and oddities,
   Regional, Family Edition); the deck picker folds the groups, ticks a whole group
   at once and has a search box
+- Optional: the 134 unofficial packs from the same source (other publishers' games,
+  not openly licensed, so never stored in git) seed on request with
+  `python -m scripts.seed_cards --fan-packs` and show in an "Other games" section
 - Pick one deck or any combination per room; default is the Core game group (Base
   Set, the six expansions and the boxes). The game won't start if the decks can't
   fill every hand

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { decksApi } from '../api/endpoints'
 import type { DeckSummary } from '../api/types'
-import { groupDecks, matchesQuery } from '../components/deckGroups'
+import { groupDecks, matchesQuery, sectionTitleBefore } from '../components/deckGroups'
 
 // Every built-in pack and expansion, so players can read the cards before picking packs for a room.
 export default function PacksPage() {
@@ -59,11 +59,13 @@ export default function PacksPage() {
         />
       )}
       {packs && searching && groups.length === 0 && <p className="muted center">No pack matches “{query.trim()}”.</p>}
-      {groups.map((g) => {
+      {groups.map((g, i) => {
+        const title = sectionTitleBefore(groups, i)
         const expanded = searching || openGroups.includes(g.key)
         const cards = g.decks.reduce((n, p) => n + p.black_count + p.white_count, 0)
         return (
           <section key={g.key} className="packs-group">
+            {title && <h3 className="deck-section-title">{title}</h3>}
             <button type="button" className="packs-group-toggle" onClick={() => flip(g.key)} aria-expanded={expanded}>
               <strong className="grow">{g.label}</strong>
               <span className="muted">

@@ -59,6 +59,23 @@ describe('DeckPicker', () => {
     expect(onChange).toHaveBeenCalledWith(['xmas'])
   })
 
+  it('shows unofficial packs in their own section', () => {
+    const onChange = vi.fn()
+    render(
+      <DeckPicker
+        decks={[...decks, deck('evil', 'Evil Party Game', 'fan-party')]}
+        selected={['base']}
+        onChange={onChange}
+        players={3}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Decks/ }))
+    expect(screen.getByRole('heading', { name: 'Official packs' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Other games' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Party games/ }))
+    expect(screen.getByText('Evil Party Game')).toBeInTheDocument()
+  })
+
   it('finds packs by name across folded groups', () => {
     setup()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find a pack' }), { target: { value: 'season' } })

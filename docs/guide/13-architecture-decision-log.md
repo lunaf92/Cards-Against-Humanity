@@ -242,6 +242,12 @@ Tradeoffs:
   picked a removed deck fall back to the defaults, past rounds lose their prompt link
 - prompts asking for more than 3 answers and one 910-character prompt are skipped
 
+Addendum (2026-12, Federico): the 134 unofficial packs are other publishers'
+games with no open license. They stay out of git; `seed_cards --fan-packs`
+downloads the source and builds them in memory (`build_fan_packs`), deduplicated
+against the official cards, as `fan-` decks with `fan-*` categories shown in an
+"Other games" section. Plain reseeds never prune `fan-` decks.
+
 Where this is encoded:
 
 - `scripts/import_official_packs.py` (conversion, dedupe, categories, display order)

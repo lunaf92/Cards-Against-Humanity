@@ -93,6 +93,36 @@ CATEGORIES: dict[str, list[str]] = {
     "regional": ["uk-conversion-kit", "canadian-conversion-kit"],
     "family": ["family-edition"],
 }
+# Unofficial packs: (category, name regex), first match wins; the rest are "fan-party".
+FAN_RULES: list[tuple[str, str]] = [
+    ("fan-military", r"Disgruntled Decks|Charlie Foxtrot"),
+    (
+        "fan-politics",
+        r"Trump|Hillary|Election|Bad Campaign|Voter's Choice|Fake News|Worst Card Game: 2016",
+    ),
+    (
+        "fan-family",
+        r"Kids Against Maturity|Kids Create Absurdity|Not Parent Approved|Babies vs|KinderPerfect"
+        r"|Cads About Maternity|Fun in the Oven",
+    ),
+    (
+        "fan-regional",
+        r"South Africa|Colorado|Kiwis|Toronto|Carps & Angsty Manatee|Kentucky",
+    ),
+    (
+        "fan-niche",
+        r"Knitters|Catholic|JadedAid|Matrimony|Holidays|Hanukkah",
+    ),
+    # Look-alike expansion series (mostly volumes of 30 black / 80 white).
+    (
+        "fan-series",
+        r"Crabs Adjust|Cakes Athirst|Crows Adopt|Carbs of the Huge|Cats Abiding|Clams Attempt|Cows (Against|Grilling)"
+        r"|Clones Attack|Cocks Abreast|Crazy & Horrible|Guards Against|Pigs Against|Words Against Morality"
+        r"|Bards Dispense|Blurbs Against|Cads Against Adulting",
+    ),
+]
+FAN_ORDER_START = 1000
+
 CATEGORY_OF = {slug: category for category, slugs in CATEGORIES.items() for slug in slugs}
 
 
@@ -120,12 +150,36 @@ def blank_count(text: str) -> int:
     return len(re.findall(r"_{2,}", text))
 
 
-def build_packs(data: dict) -> list[tuple[str, dict]]:
-    """(slug, pack file content) for every official pack, cards deduplicated across packs."""
+def _cards(data: dict, pack: dict, seen: set[tuple[str, str]]) -> tuple[list[object], list[str]]:
+    """A pack's cleaned black and white cards, minus any already in `seen` (which it extends)."""
+    black: list[object] = []
+    white: list[str] = []
+    for index in pack["black"]:
+        card = data["black"][index]
+        text, pick = clean(card["text"]), int(card.get("pick", 1))
+        key = same_card_key("black", text)
+        # Prompts asking for more than 3 answers don't fit the game.
+        if not text or len(text) > MAX_TEXT or pick > MAX_PICK or key in seen:
+            continue
+        seen.add(key)
+        # Store the pick only where counting blanks would get it wrong.
+        black.append(text if pick == max(1, blank_count(text)) else {"text": text, "pick": pick})
+    for index in pack["white"]:
+        raw = data["white"][index]
+        text = clean(raw["text"] if isinstance(raw, dict) else raw)
+        key = same_card_key("white", text)
+        if not text or len(text) > MAX_TEXT or key in seen:
+            continue
+        seen.add(key)
+        white.append(text)
+    return black, white
+
+
+def _official(data: dict, seen: set[tuple[str, str]]) -> list[tuple[str, dict]]:
+    """Official packs in PACK_ORDER, deduplicated into `seen`."""
     official = [pack for pack in data["packs"] if pack.get("official")]
     rank = {name: i for i, name in enumerate(PACK_ORDER)}
     ordered = sorted(official, key=lambda p: (rank.get(p["name"], len(rank)), official.index(p)))
-    seen: set[tuple[str, str]] = set()
     packs: list[tuple[str, dict]] = []
     slugs: set[str] = set()
     for pack in ordered:
@@ -133,26 +187,7 @@ def build_packs(data: dict) -> list[tuple[str, dict]]:
         if slug in slugs:
             raise SystemExit(f"Two packs map to slug {slug!r}")
         slugs.add(slug)
-        black: list[object] = []
-        white: list[str] = []
-        for index in pack["black"]:
-            card = data["black"][index]
-            text, pick = clean(card["text"]), int(card.get("pick", 1))
-            key = same_card_key("black", text)
-            # Prompts asking for more than 3 answers don't fit the game.
-            if not text or len(text) > MAX_TEXT or pick > MAX_PICK or key in seen:
-                continue
-            seen.add(key)
-            # Store the pick only where counting blanks would get it wrong.
-            black.append(text if pick == max(1, blank_count(text)) else {"text": text, "pick": pick})
-        for index in pack["white"]:
-            raw = data["white"][index]
-            text = clean(raw["text"] if isinstance(raw, dict) else raw)
-            key = same_card_key("white", text)
-            if not text or len(text) > MAX_TEXT or key in seen:
-                continue
-            seen.add(key)
-            white.append(text)
+        black, white = _cards(data, pack, seen)
         if not black and not white:
             continue
         packs.append(
@@ -174,6 +209,59 @@ def build_packs(data: dict) -> list[tuple[str, dict]]:
     rest = sorted((p for p in packs if p[1]["category"] != "core"), key=lambda p: p[1]["name"].lower())
     for order, (_, content) in enumerate(core + rest):
         content["order"] = order
+    return packs
+
+
+def build_packs(data: dict) -> list[tuple[str, dict]]:
+    """(slug, pack file content) for every official pack, cards deduplicated across packs."""
+    return _official(data, set())
+
+
+def fan_category(name: str) -> str:
+    """Picker group of an unofficial pack, from its name (first matching rule wins)."""
+    for category, pattern in FAN_RULES:
+        if re.search(pattern, name, re.IGNORECASE):
+            return category
+    return "fan-party"
+
+
+def build_fan_packs(data: dict) -> list[tuple[str, dict]]:
+    """(slug, pack content) for the unofficial packs, minus cards any official pack has.
+
+    These are other publishers' games with no open license, so they are never
+    written to the repository: the seeder builds them in memory (--fan-packs).
+    Slugs start with "fan-" so the seeder can tell them apart.
+    """
+    seen: set[tuple[str, str]] = set()
+    _official(data, seen)
+    packs: list[tuple[str, dict]] = []
+    slugs: set[str] = set()
+    for pack in (p for p in data["packs"] if not p.get("official")):
+        base, name = slug_and_name(pack["name"])
+        slug = f"fan-{base}"[:60].rstrip("-")
+        while slug in slugs:
+            slug = f"{slug}-2"
+        slugs.add(slug)
+        black, white = _cards(data, pack, seen)
+        if not black and not white:
+            continue
+        packs.append(
+            (
+                slug,
+                {
+                    "name": name,
+                    "source_name": pack["name"],
+                    "category": fan_category(pack["name"]),
+                    "order": 0,
+                    "language": "en",
+                    "black_cards": black,
+                    "white_cards": white,
+                },
+            )
+        )
+    # After every official pack, by name.
+    for order, content in enumerate(sorted((c for _, c in packs), key=lambda c: c["name"].lower())):
+        content["order"] = FAN_ORDER_START + order
     return packs
 
 

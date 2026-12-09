@@ -1,19 +1,37 @@
 import type { DeckSummary } from '../api/types'
 
+export type DeckSection = 'official' | 'fan' | 'own'
+
+// Section titles; the user's own decks need none (their group says "Your decks").
+export const SECTION_TITLES: Record<DeckSection, string | null> = {
+  official: 'Official packs',
+  fan: 'Other games',
+  own: null,
+}
+
 // Built-in pack categories (set by the seeder), in the order the picker shows them.
-const CATEGORIES: { key: string; label: string }[] = [
-  { key: 'core', label: 'Core game' },
-  { key: 'themed', label: 'Themed packs' },
-  { key: 'holiday', label: 'Holidays' },
-  { key: 'politics', label: 'Politics' },
-  { key: 'promo', label: 'Promos and oddities' },
-  { key: 'regional', label: 'Regional' },
-  { key: 'family', label: 'Family Edition' },
+// "fan-" categories are the unofficial packs, seeded only on request.
+const CATEGORIES: { key: string; label: string; section: DeckSection }[] = [
+  { key: 'core', label: 'Core game', section: 'official' },
+  { key: 'themed', label: 'Themed packs', section: 'official' },
+  { key: 'holiday', label: 'Holidays', section: 'official' },
+  { key: 'politics', label: 'Politics', section: 'official' },
+  { key: 'promo', label: 'Promos and oddities', section: 'official' },
+  { key: 'regional', label: 'Regional', section: 'official' },
+  { key: 'family', label: 'Family Edition', section: 'official' },
+  { key: 'fan-party', label: 'Party games', section: 'fan' },
+  { key: 'fan-series', label: 'Expansion series', section: 'fan' },
+  { key: 'fan-family', label: 'Parents and kids', section: 'fan' },
+  { key: 'fan-politics', label: 'Politics', section: 'fan' },
+  { key: 'fan-military', label: 'Military', section: 'fan' },
+  { key: 'fan-regional', label: 'Regional', section: 'fan' },
+  { key: 'fan-niche', label: 'Niche and hobbies', section: 'fan' },
 ]
 
 export interface DeckGroup {
   key: string
   label: string
+  section: DeckSection
   decks: DeckSummary[]
 }
 
@@ -26,7 +44,7 @@ export function matchesQuery(deck: DeckSummary, query: string): boolean {
   return q === '' || deck.name.toLowerCase().includes(q)
 }
 
-// Split decks into the picker's sections: built-in categories, other built-ins, then the user's own decks.
+// Split decks into the picker's groups: official categories, unofficial ones, then the user's own decks.
 export function groupDecks(decks: DeckSummary[]): DeckGroup[] {
   const known = new Set(CATEGORIES.map((c) => c.key))
   const builtin = decks.filter((d) => d.is_builtin)
@@ -37,8 +55,18 @@ export function groupDecks(decks: DeckSummary[]): DeckGroup[] {
   groups.push({
     key: 'other',
     label: 'Other packs',
+    section: 'fan',
     decks: builtin.filter((d) => !d.category || !known.has(d.category)),
   })
-  groups.push({ key: 'own', label: 'Your decks', decks: decks.filter((d) => !d.is_builtin) })
+  groups.push({ key: 'own', label: 'Your decks', section: 'own', decks: decks.filter((d) => !d.is_builtin) })
   return groups.filter((g) => g.decks.length > 0)
+}
+
+// Title to show above a group when it starts a new section, else null.
+export function sectionTitleBefore(groups: DeckGroup[], index: number): string | null {
+  const section = groups[index].section
+  if (index > 0 && groups[index - 1].section === section) return null
+  // Only label the official packs when another section follows them.
+  if (section === 'official' && !groups.some((g) => g.section === 'fan')) return null
+  return SECTION_TITLES[section]
 }

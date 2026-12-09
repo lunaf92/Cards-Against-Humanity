@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeckSummary } from '../api/types'
-import { OPEN_AT_FIRST, groupDecks, matchesQuery, type DeckGroup } from './deckGroups'
+import { OPEN_AT_FIRST, groupDecks, matchesQuery, sectionTitleBefore, type DeckGroup } from './deckGroups'
 
 const HAND_SIZE = 10
 
@@ -88,9 +88,10 @@ export function DeckPicker({ decks, selected, onChange, players, disabled }: Pro
             </div>
           )}
           {groups.length === 0 && <p className="muted">No pack matches “{query.trim()}”.</p>}
-          {groups.map((g) => (
+          {groups.map((g, i) => (
             <PickerGroup
               key={g.key}
+              title={sectionTitleBefore(groups, i)}
               group={g}
               expanded={searching || openGroups.includes(g.key)}
               onFlip={() => flip(g.key)}
@@ -107,6 +108,7 @@ export function DeckPicker({ decks, selected, onChange, players, disabled }: Pro
 }
 
 function PickerGroup({
+  title,
   group,
   expanded,
   onFlip,
@@ -115,6 +117,7 @@ function PickerGroup({
   toggleGroup,
   disabled,
 }: {
+  title: string | null
   group: DeckGroup
   expanded: boolean
   onFlip: () => void
@@ -133,6 +136,7 @@ function PickerGroup({
 
   return (
     <section className="deck-group">
+      {title && <h3 className="deck-section-title">{title}</h3>}
       <div className="deck-group-head">
         <input
           ref={box}

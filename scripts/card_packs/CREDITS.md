@@ -17,6 +17,13 @@ than 3 answers or longer than 500 characters are left out.
   Chris Hallberg and contributors, under the same license. The license text is in
   `LICENSE-CC-BY-NC-SA-4.0` next to this file.
 
+## Unofficial packs
+
+`python -m scripts.seed_cards --fan-packs` can add the 134 unofficial packs of the
+same collection. They are other publishers' games, not covered by the Creative
+Commons license, so they are downloaded at seed time for private use and never
+stored in this repository.
+
 ## What that means for this project
 
 - **Attribution:** keep this file with the cards.
