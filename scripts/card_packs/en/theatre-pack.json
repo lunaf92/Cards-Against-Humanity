@@ -1,0 +1,39 @@
+{
+  "name": "Theatre Pack",
+  "source_name": "Theatre Pack",
+  "category": "themed",
+  "order": 63,
+  "language": "en",
+  "black_cards": [
+    "Alright everybody, HOLD! Kelly, why is there ___ on my stage?",
+    "Comedy = Tragedy + ___.",
+    "Let's take it from the top, and remember, you are ___. Show me ___(SAME CARD AGAIN)___.",
+    "Match-maker, match-maker, make me a match. Find me ___.",
+    "This season at Manhattan Theatre Club: \"Who's afraid of ___?\""
+  ],
+  "white_cards": [
+    "A dead salesman.",
+    "A Drama Desk Award for Outstanding Sound Design in a Play.",
+    "A fog machine.",
+    "A play about people I don't like doing things I don't care about.",
+    "Absolutely butchering Sondheim.",
+    "All 59 inches of Kristin Chenoweth.",
+    "An autographed headshot of Nathan Lane.",
+    "Being crushed to death by a stage light.",
+    "Brief male nudity.",
+    "Forgetting your lines, shitting your pants, and your pants falling down.",
+    "Improv comedy.",
+    "Killing Dad and fucking Mom.",
+    "Linda, 18 but wise beyond her years, achingly beautiful.",
+    "My whole family watching.",
+    "Narcissistic Personality Disorder.",
+    "Problematic depictions of Asian characters.",
+    "Rampant misogyny and sexual harassment.",
+    "Taking a year off to study Japanese puppet theatre.",
+    "The wickedly talented, one and only, Adele Dazeem.",
+    "This old lady next to me who won't stop farting.",
+    "Two contrasting monologues-- one classical, one contemporary.",
+    "Two men in a horse costume.",
+    "Two tickets to Hamilton."
+  ]
+}

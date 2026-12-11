@@ -93,6 +93,12 @@ class HighCard(GameRules):
             return self._resolve(state, [])
         return Outcome(state)
 
+    def bot_move(self, view, player_id, rng):
+        # A bot plays its highest card once per round.
+        if player_id in view["played"] or not view["my_hand"]:
+            return None
+        return "play", {"value": max(view["my_hand"])}
+
     def _resolve(self, state, effects):
         played = state["played"]
         top = max(played.values()) if played else None

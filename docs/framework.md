@@ -41,6 +41,7 @@ class MyGame(GameRules):
     def apply(self, state, player_id, command, payload, ctx) -> Outcome: ...  # a move
     def on_timer(self, state, name, ctx) -> Outcome: ...         # optional
     def on_player_left(self, state, player_id, ctx) -> Outcome: ...  # optional
+    def bot_move(self, view, player_id, rng) -> tuple[str, dict] | None: ...  # optional
 
 register(MyGame())
 ```
@@ -59,6 +60,18 @@ players know. Players never receive the raw state.
 
 Randomness comes from `ctx.rng`, so tests can fix the seed.
 
+### Bot seats
+
+A seat can be a bot (`PlayerInfo.is_bot`). Bots have no socket; the runtime
+plays them. After every change it calls `bot_move(view, player_id, rng)` for
+each bot with that bot's own `view` (so a bot never sees hidden cards) and, if
+the answer is a `(command, payload)`, plays it after a random pause
+(`GameRuntime.bot_delay`, 2 to 4 s). When the pause ends the move is worked out
+again from the current state, so a bot never plays a stale move. The default
+`bot_move` returns None: a game without one just leaves bot seats idle, and its
+own timers play for them. CAH's bot plays random cards and, as judge, picks a
+random answer.
+
 ## What the runtime guarantees
 
 - Each change locks the room's row, calls the rules on a copy of the state,
@@ -72,6 +85,8 @@ Randomness comes from `ctx.rng`, so tests can fix the seed.
 - If a player leaves and fewer than `min_players` remain, the game ends with
   `{"reason": "not_enough_players"}` unless the rules ended it themselves.
 - A finished game can be replaced by calling `start` again (rematch).
+- Bot seats get no `game.state` or `Private` messages. Their pending moves are
+  dropped when the game ends and re-asked by `restore_timers()` after a restart.
 
 ## How a room plays a game
 
@@ -82,6 +97,11 @@ Randomness comes from `ctx.rng`, so tests can fix the seed.
   rules' `apply`.
 - When a player's reconnect window runs out they leave the room, and the rules'
   `on_player_left` decides what happens to the game.
+- In a private room's lobby the host can add bots (`lobby.add_bot`) and remove
+  them (`lobby.remove_bot`); see `app/services/bots.py`. A bot is a room member
+  backed by a shared `users` row with `is_bot` set, named from a fixed list of
+  silly names. Bots can't log in, never become host, and are removed when the
+  last person leaves the room.
 - On game over the room becomes `finished` and the summary's `scoreboard` (if
   the game provides one) is saved on the roster.
 

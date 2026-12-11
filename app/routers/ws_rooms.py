@@ -18,6 +18,7 @@ from app.core.security import decode_token
 from app.models import Room, User
 from app.schemas.ws import WSEvent
 from app.services.auth import AuthService
+from app.services.bots import add_bot, remove_bot
 from app.services.decks import DeckService
 from app.core.game import game_runtime
 from app.services.room_games import game_state_for, player_removed, start_room_game
@@ -99,9 +100,22 @@ async def _run_reconnect_timeout(room_id: UUID, player_id: UUID) -> None:
                     ).model_dump(mode="json"),
                 )
 
+            # The last person left, so their bots were taken out too.
+            for bot_id in timeout_outcome.get("removed_bots") or []:
+                await connection_manager.broadcast_event(
+                    room_id,
+                    WSEvent(
+                        event="room.player_removed",
+                        room_id=room_id,
+                        payload={"player_id": str(bot_id), "reason": "no_people_left"},
+                    ).model_dump(mode="json"),
+                )
+
             if timeout_outcome.get("room_status") == "in_progress":
                 # The game's rules decide what the departure means (skip a turn, end...).
                 await player_removed(room_id, player_id)
+                for bot_id in timeout_outcome.get("removed_bots") or []:
+                    await player_removed(room_id, bot_id)
         finally:
             await redis_client.aclose()
     except asyncio.CancelledError:
@@ -273,7 +287,40 @@ async def _handle_game_command(
     await game_runtime.command(room_id, str(current_user_id), command, args, correlation_id)
 
 
-_GAME_COMMAND_HANDLERS = ("lobby.start_game", "game.command")
+async def _handle_bot_change(
+    event_name: str,
+    websocket: WebSocket,
+    room_id: UUID,
+    current_user_id: UUID,
+    correlation_id: UUID | None,
+    payload: dict,
+) -> None:
+    """Host adds or removes a server-played bot in the lobby; everyone hears about it."""
+    try:
+        async with database.async_session() as db:
+            if event_name == "lobby.add_bot":
+                player = await add_bot(db, room_id, current_user_id)
+            else:
+                bot_id = await remove_bot(db, room_id, current_user_id, _safe_uuid(payload.get("player_id")))
+            await db.commit()
+    except RoomGameError as exc:
+        await _send_protocol_error(websocket, room_id, exc.code, exc.message, correlation_id, exc.details)
+        return
+
+    if event_name == "lobby.add_bot":
+        event = WSEvent(
+            event="room.player_joined", room_id=room_id, correlation_id=correlation_id,
+            payload={"player": player},
+        )
+    else:
+        event = WSEvent(
+            event="room.player_removed", room_id=room_id, correlation_id=correlation_id,
+            payload={"player_id": str(bot_id), "reason": "bot_removed"},
+        )
+    await connection_manager.broadcast_event(room_id, event.model_dump(mode="json"))
+
+
+_GAME_COMMAND_HANDLERS = ("lobby.start_game", "game.command", "lobby.add_bot", "lobby.remove_bot")
 
 # Quick reactions: a fixed menu (no free text, so nothing to moderate), relayed and never stored.
 REACTION_IDS = frozenset(
@@ -337,6 +384,8 @@ async def _dispatch_game_command(
         await _handle_start_game(websocket, room_id, current_user_id, correlation_id)
     elif event_name == "game.command":
         await _handle_game_command(websocket, room_id, current_user_id, correlation_id, payload)
+    elif event_name in ("lobby.add_bot", "lobby.remove_bot"):
+        await _handle_bot_change(event_name, websocket, room_id, current_user_id, correlation_id, payload)
 
 
 @router.websocket("/ws/rooms/{room_id}")

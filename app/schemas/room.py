@@ -57,6 +57,7 @@ class RoomPlayerResponse(BaseModel):
     join_order: int
     score: int
     is_connected: bool
+    is_bot: bool = False  # a server-played bot the host added
 
 
 class RoomResponse(BaseModel):

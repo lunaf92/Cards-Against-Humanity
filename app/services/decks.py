@@ -12,8 +12,11 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models import Card, Deck, DeckMember, Room, RoomDeck, User
 
-# Built-in packs left out of the default selection (kid-friendly set).
+# Built-in packs left out of the default selection on databases seeded before
+# categories existed (kid-friendly set). Once packs have categories, only the
+# DEFAULT_CATEGORY packs are on by default.
 EXCLUDED_BY_DEFAULT = {"family-edition"}
+DEFAULT_CATEGORY = "core"
 
 
 def _can_use(user_id: UUID) -> ColumnElement[bool]:
@@ -43,6 +46,7 @@ def _summary(deck: Deck, counts: dict[str, int]) -> dict:
         "is_builtin": deck.owner_id is None,
         "owner_id": deck.owner_id,
         "is_public": deck.is_public,
+        "category": deck.category,
         "black_count": counts["black"],
         "white_count": counts["white"],
     }
@@ -53,7 +57,19 @@ class DeckService:
 
     @staticmethod
     async def default_deck_ids(db: AsyncSession) -> list[UUID]:
-        """Built-in decks a room uses when the host picked none."""
+        """Built-in decks a room uses when the host picked none: the core packs.
+
+        A database seeded before categories existed has no core packs yet; it
+        keeps the old rule (every built-in pack but Family Edition).
+        """
+        core = await db.execute(
+            select(Deck.id)
+            .where(Deck.owner_id.is_(None), Deck.category == DEFAULT_CATEGORY)
+            .order_by(Deck.sort_order, Deck.name)
+        )
+        deck_ids = [deck_id for (deck_id,) in core.all()]
+        if deck_ids:
+            return deck_ids
         result = await db.execute(
             select(Deck.id)
             .where(Deck.owner_id.is_(None), or_(Deck.slug.is_(None), Deck.slug.not_in(EXCLUDED_BY_DEFAULT)))
@@ -86,7 +102,7 @@ class DeckService:
         deck_ids = await DeckService.room_deck_ids(db, room_id)
         if not deck_ids:
             return []
-        decks = (await db.execute(select(Deck).where(Deck.id.in_(deck_ids)).order_by(Deck.name))).scalars().all()
+        decks = (await db.execute(select(Deck).where(Deck.id.in_(deck_ids)).order_by(Deck.sort_order, Deck.name))).scalars().all()
         counts = await _card_counts(db, [deck.id for deck in decks])
         return [_summary(deck, counts[deck.id]) for deck in decks]
 
@@ -94,7 +110,7 @@ class DeckService:
     async def usable_decks(db: AsyncSession, user_id: UUID) -> list[dict]:
         """Every deck the user can pick for a room, built-in first."""
         decks = (
-            await db.execute(select(Deck).where(_can_use(user_id)).order_by(Deck.owner_id.is_not(None), Deck.name))
+            await db.execute(select(Deck).where(_can_use(user_id)).order_by(Deck.owner_id.is_not(None), Deck.sort_order, Deck.name))
         ).scalars().all()
         defaults = set(await DeckService.default_deck_ids(db))
         counts = await _card_counts(db, [deck.id for deck in decks])

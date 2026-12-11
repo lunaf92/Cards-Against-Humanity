@@ -42,7 +42,8 @@ class AuthService:
     async def verify_user_password(db: AsyncSession, username_or_email: str, password: str) -> User | None:
         """Verify user credentials."""
         user = await AuthService.get_user_by_username_or_email(db, username_or_email)
-        if user and verify_password(password, user.password_hash):
+        # Bot accounts are played by the server and never sign in.
+        if user and not user.is_bot and verify_password(password, user.password_hash):
             return user
         return None
 

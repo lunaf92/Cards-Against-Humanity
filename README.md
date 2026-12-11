@@ -53,9 +53,18 @@ docs/                  # Plans, protocol specs, developer guide
   `frontend/public/sounds`; swap any `.wav` for one with the same name)
 
 **Decks**
-- 10 built-in English packs (Family Edition is seeded only on request)
-- Pick one deck or any combination per room; default is every built-in pack but
-  Family Edition. The game won't start if the decks can't fill every hand
+- 71 built-in English packs: every official pack from
+  [json-against-humanity](https://github.com/crhallberg/json-against-humanity), with
+  cards that appear in several packs kept only in the first one
+- Packs are grouped (Core game, Themed, Holidays, Politics, Promos and oddities,
+  Regional, Family Edition); the deck picker folds the groups, ticks a whole group
+  at once and has a search box
+- Optional: the 134 unofficial packs from the same source (other publishers' games,
+  not openly licensed, so never stored in git) seed on request with
+  `python -m scripts.seed_cards --fan-packs` and show in an "Other games" section
+- Pick one deck or any combination per room; default is the Core game group (Base
+  Set, the six expansions and the boxes). The game won't start if the decks can't
+  fill every hand
 - **My decks**: build your own decks with black and white cards (`___` marks a
   blank, and "Pick N" follows the number of blanks)
 - **Share this deck**: one link; anyone who opens it can add and edit cards
@@ -101,7 +110,7 @@ Open browser to `http://localhost:8000/docs` for interactive Swagger UI.
 ```bash
 # 1. Seed the built-in decks
 docker compose run --rm backend python -m scripts.seed_cards
-# safe to rerun; --list shows the packs, --packs a,b picks them, --packs all adds Family Edition
+# safe to rerun (it syncs the decks with the pack files); --list shows the packs
 
 # 2. Run tests
 docker compose run --rm backend pytest tests/ -v
@@ -143,7 +152,7 @@ Notes:
 #### Updating an existing install
 ```bash
 docker compose up -d --build     # the migrate service applies new migrations
-docker compose run --rm backend python -m scripts.seed_cards   # tags cards with their deck (after migration 006)
+docker compose run --rm backend python -m scripts.seed_cards   # syncs built-in decks with scripts/card_packs
 ```
 
 #### Migrations

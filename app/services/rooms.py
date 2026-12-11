@@ -216,6 +216,7 @@ class RoomService:
                 "join_order": room_player.join_order,
                 "score": room_player.score,
                 "is_connected": room_player.is_connected,
+                "is_bot": bool(user.is_bot),
             }
             for room_player, user in rows
         ]
@@ -243,6 +244,7 @@ class RoomService:
             "join_order": room_player.join_order,
             "score": room_player.score,
             "is_connected": room_player.is_connected,
+            "is_bot": bool(user.is_bot),
         }
 
     @staticmethod
@@ -302,10 +304,12 @@ class RoomService:
 
         next_host_result = await db.execute(
             select(RoomPlayer.player_id)
+            .join(User, User.id == RoomPlayer.player_id)
             .where(
                 RoomPlayer.room_id == room_id,
                 RoomPlayer.player_id != user_id,
                 RoomPlayer.is_connected.is_(True),
+                User.is_bot.is_(False),  # Bots are always "connected" but can't host.
             )
             .order_by(RoomPlayer.join_order.asc())
             .limit(1)
@@ -332,7 +336,12 @@ class RoomService:
         Hands the host role on if needed. What the departure means for a running
         game is up to the game's rules (see app.services.room_games).
         """
-        result = {"removed_player_id": player_id, "host_changed": None, "room_status": None}
+        result = {
+            "removed_player_id": player_id,
+            "host_changed": None,
+            "room_status": None,
+            "removed_bots": [],
+        }
 
         # Lock the room row so removal serializes with other room changes.
         room_result = await db.execute(select(Room).where(Room.id == room_id).with_for_update())
@@ -352,11 +361,29 @@ class RoomService:
             )
         )
 
+        # Bots only play alongside people: once the last person is gone, they go too.
+        remaining = (
+            await db.execute(
+                select(RoomPlayer.player_id, User.is_bot)
+                .join(User, User.id == RoomPlayer.player_id)
+                .where(RoomPlayer.room_id == room_id)
+            )
+        ).all()
+        if remaining and not any(not is_bot for _, is_bot in remaining):
+            bot_ids = [pid for pid, _ in remaining]
+            await db.execute(
+                RoomPlayer.__table__.delete().where(
+                    RoomPlayer.room_id == room_id, RoomPlayer.player_id.in_(bot_ids)
+                )
+            )
+            result["removed_bots"] = bot_ids
+
         if room.host_id == player_id:
-            # Prefer a connected successor, fall back to the earliest joiner.
+            # Prefer a connected successor, fall back to the earliest joiner; never a bot.
             next_host_result = await db.execute(
                 select(RoomPlayer.player_id)
-                .where(RoomPlayer.room_id == room_id)
+                .join(User, User.id == RoomPlayer.player_id)
+                .where(RoomPlayer.room_id == room_id, User.is_bot.is_(False))
                 .order_by(RoomPlayer.is_connected.desc(), RoomPlayer.join_order.asc())
                 .limit(1)
             )

@@ -1,0 +1,20 @@
+{
+  "name": "PAX East 2013 Promo Pack C",
+  "source_name": "PAX East 2013 Promo Pack C",
+  "category": "promo",
+  "order": 42,
+  "language": "en",
+  "black_cards": [
+    "I don't know exactly how I got the PAX plague, but I suspect it had something to do with ___.",
+    "Priests think about ___ in their free time."
+  ],
+  "white_cards": [
+    "Achieving a gangbang life goal",
+    "Forgetting to move the damn Elf on the Shelf",
+    "Judging elves by the color of their skin and not by the content of their character.",
+    "Smashing all the pottery in a Pottery Barn in search of rupees.",
+    "The Klobb.",
+    "Vespene gas.",
+    "Wil Wheaton crashing an actual spaceship."
+  ]
+}

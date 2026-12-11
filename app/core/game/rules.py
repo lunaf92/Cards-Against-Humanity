@@ -25,6 +25,8 @@ class PlayerInfo:
     id: str
     name: str
     seat: int
+    # A seat the server plays itself through ``GameRules.bot_move``.
+    is_bot: bool = False
 
 
 @dataclass(frozen=True)
@@ -166,3 +168,14 @@ class GameRules:
     def on_player_left(self, state: State, player_id: str, ctx: TurnContext) -> Outcome:
         """A player left for good (their reconnect window closed)."""
         return Outcome(state)
+
+    def bot_move(
+        self, view: dict[str, Any], player_id: str, rng: random.Random
+    ) -> tuple[str, dict[str, Any]] | None:
+        """The move a bot seat makes now, as ``(command, payload)``, or None to wait.
+
+        Bots decide from their own ``view``, so they never see hidden cards. The
+        runtime asks after every change and plays the move after a short pause.
+        A game without bots keeps this default and simply can't seat them.
+        """
+        return None

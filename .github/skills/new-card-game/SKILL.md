@@ -34,7 +34,8 @@ game's name, cards or look is not.
 
 1. **Rules** in `app/games/<game_id>/rules.py`: subclass `GameRules`, set
    `game_id`, `name`, `min_players`, `max_players`, and implement
-   `validate_config`, `setup`, `view`, `apply`, `on_timer`, `on_player_left`.
+   `validate_config`, `setup`, `view`, `apply`, `on_timer`, `on_player_left`,
+   and `bot_move` if the game should support host-added bots.
    - Plain functions over a JSON-friendly dict. Player ids are strings.
    - Randomness only from `ctx.rng`; time only from `ctx.now`.
    - Refuse moves with `RuleError(code, message, details)`.

@@ -24,6 +24,7 @@ This is Federico's own project and he wants to shape it. Agents must:
 - **Phase 6** (Frontend Gameplay) — ✅ Complete
 - **Phase 7** (Polish & NFRs) — Not started
 - **Game framework** — Step 1 (core) ✅, step 2 (CAH on the core) ✅, step 3 (frontend shell with one screen per game) ✅, step 4 (optional toy second game) not started. Rooms can't choose a game yet; all play CAH. See `docs/framework.md`.
+- **Bots** — the host can add server-played bots in a private lobby (`app/services/bots.py`, `GameRules.bot_move`).
 
 Backend services (FastAPI, PostgreSQL, Redis) are fully operational and tested. The web frontend lives in `frontend/`.
 

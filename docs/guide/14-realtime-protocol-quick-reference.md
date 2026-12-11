@@ -26,6 +26,8 @@ All messages follow `WSEvent` from [../../app/schemas/ws.py](../../app/schemas/w
 | `client.ping` | any connected client | none | `server.pong` | n/a |
 | `room.state_sync.request` | any connected client | room membership already validated at connect | `room.state_sync` | `INVALID_EVENT` only if malformed envelope |
 | `lobby.start_game` | host | caller must be host, startable status, >=3 players | `game.started`, then `round.started` | `NOT_HOST`, `STATE_CONFLICT` |
+| `lobby.add_bot` | host | private room in `lobby`, not full, a bot name free | `room.player_joined` (`is_bot: true`) | `NOT_HOST`, `STATE_CONFLICT`, `ROOM_FULL`, `NO_BOTS_LEFT` |
+| `lobby.remove_bot` | host | private room in `lobby`, `player_id` is a bot in the room | `room.player_removed` | `NOT_HOST`, `STATE_CONFLICT`, `NOT_A_BOT` |
 | `game.submit_cards` | non-czar player | active waiting round, valid card ids, pick count match, no duplicate | `round.submission_accepted` or `round.judging` | `GAME_NOT_STARTED`, `ROUND_NOT_ACTIVE`, `NOT_CZAR`, `INVALID_CARD_SELECTION`, `DUPLICATE_SUBMISSION` |
 | `game.pick_winner` | current czar | round must be judging, submission in round | `round.result` then `round.started` or `game.over` | `GAME_NOT_STARTED`, `ROUND_NOT_ACTIVE`, `NOT_CZAR`, `INVALID_PAYLOAD` |
 
@@ -37,6 +39,7 @@ All messages follow `WSEvent` from [../../app/schemas/ws.py](../../app/schemas/w
 | `room.state_sync` | ws router | connect bootstrap or explicit sync request | `room`, `players`, `game` |
 | `room.player_joined` | ws router | first active socket for user in room | `player` snapshot |
 | `room.player_left` | ws router | disconnect in lobby/matchmaking_lobby | `player_id`, `reason` |
+| `room.player_removed` | ws router | host removed a bot, or bots removed after the last person left | `player_id`, `reason` |
 | `room.host_changed` | room service + ws router | host disconnects in a lobby-style room while another player is connected, or host is removed by reconnect timeout | `previous_host_id`, `new_host_id` |
 | `matchmaking.match_found` | ws router | random lobby connection established | `room_id`, `player_count` |
 | `matchmaking.countdown_started` | worker/ws | matchmaking threshold reached | `expires_at`, `seconds_remaining`, `player_count` |

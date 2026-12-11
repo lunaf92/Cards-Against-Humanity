@@ -1,0 +1,25 @@
+{
+  "name": "Mass Effect Pack",
+  "source_name": "Mass Effect Pack",
+  "category": "themed",
+  "order": 37,
+  "language": "en",
+  "black_cards": [
+    "Coming this spring from BioWare, Mass Effect: ___.",
+    "I'm Commander Shepard, and this is my favorite place for ___ on the Citadel.",
+    "It turns out the Reapers didn't want to destroy the galaxy. They just wanted ___.",
+    "We were the two best hand-to-hand combatants on the ship. I had reach, but she had ___."
+  ],
+  "white_cards": [
+    "An armored Krogan war-clitoris.",
+    "An emergency induction port.",
+    "An extremely long elevator ride.",
+    "Bone-shattering sex with a metal woman.",
+    "Falling I actual love with a video game character.",
+    "My complicated backstory that you will soon learn about.",
+    "Running a few errands before saving the galaxy.",
+    "Space racism.",
+    "The Genophage.",
+    "Totally fuckable aliens."
+  ]
+}

@@ -45,8 +45,20 @@ docker compose --env-file .envs/.env.prod -f docker-compose.prod.yml run --rm ba
 
 Open `https://<your domain>` (or `http://<your IP>`). Check health at `/api/health`.
 
-Migrations run automatically on every `up` (the `migrate` service). Seed cards once;
-rerunning the current seeder adds duplicates.
+Migrations run automatically on every `up` (the `migrate` service). The seeder is safe
+to rerun: it syncs the built-in decks with `scripts/card_packs` (adds new cards, moves
+cards between packs, deletes cards and packs the files no longer have). Rerun it after
+any update that changes the pack files, such as the switch to the 71 official packs
+(migration 011).
+
+To add the unofficial packs (other publishers' games; for private use only, never
+committed), run the seeder with `--fan-packs`. It downloads json-against-humanity at
+a pinned commit, so the server needs to reach raw.githubusercontent.com. Later runs
+without the flag keep those decks.
+
+```bash
+docker compose --env-file .envs/.env.prod -f docker-compose.prod.yml run --rm backend python -m scripts.seed_cards --fan-packs
+```
 
 ## 3. Update
 

@@ -1,0 +1,21 @@
+{
+  "name": "PAX Prime 2014 - Panel Cards",
+  "source_name": "PAX Prime 2014 - Panel Cards",
+  "category": "promo",
+  "order": 46,
+  "language": "en",
+  "black_cards": [
+    "Bob Ross's little-known first show was called \"The Joy of ___.\"",
+    "Buzzfeed presents: 10 pictures of ___ that look like ___.",
+    "During my first game of D&D, I accidentally summoned ___.",
+    "Like ___, State Farm is there.",
+    "The Discovery Channel presents: ___ week."
+  ],
+  "white_cards": [
+    "A neck beard that is 10% cheese.",
+    "No survivors.",
+    "penetrable stuff",
+    "Pooping as quietly as possible.",
+    "The beautiful sport of Turkish oil wrestling."
+  ]
+}

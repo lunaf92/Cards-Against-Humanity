@@ -15,6 +15,14 @@ DISPLAY_NAME_MAX_LENGTH = 24
 LOGIN_MAX_LENGTH = 255
 
 _email = TypeAdapter(EmailStr)
+# Bot accounts use usernames with this prefix (app/services/bots.py); people can't take them.
+BOT_USERNAME_PREFIX = "__bot__"
+
+
+def _refuse_bot_username(value: Optional[str]) -> Optional[str]:
+    if value is not None and value.strip().lower().startswith(BOT_USERNAME_PREFIX):
+        raise ValueError("That username is reserved")
+    return value
 
 
 def _clean_display_name(value: Optional[str]) -> Optional[str]:
@@ -63,6 +71,7 @@ class UserCreate(BaseModel):
                 self.username = login
         if not self.username:
             raise ValueError("A username or email is required")
+        _refuse_bot_username(self.username)
         return self
 
     class Config:
@@ -91,6 +100,7 @@ class UserUpdate(BaseModel):
     current_password: Optional[str] = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
 
     _clean_name = field_validator("display_name")(_clean_display_name)
+    _not_bot = field_validator("username")(_refuse_bot_username)
 
     class Config:
         json_schema_extra = {
